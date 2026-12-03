@@ -1,0 +1,21 @@
+# Contratos
+
+Acuerdos de cómo pasa la información entre las capas del proyecto. Se cambian
+solo por pull request aprobado por las otras dos personas del equipo.
+
+| Contrato | Entre | Dónde está |
+|---|---|---|
+| 1. Tabla de precios | Datos → Modelado | [`db/init/01_schema.sql`](../db/init/01_schema.sql) |
+| 2. JSON del pronóstico | Modelado → API | pendiente (persona 3) |
+| 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
+
+## Contrato 1: reglas de la tabla `precios`
+
+- Una serie es **mercado + producto + medida**. Cada serie tiene un `id` corto
+  en la tabla `productos` (por ejemplo `frijol-negro`), que es el que usa la API.
+- Una fila por serie y mes. `fecha` es siempre el día 1 del mes.
+- No hay precios vacíos: un mes sin oferta no tiene fila. El modelado decide
+  cómo tratar los huecos.
+- Precios en quetzales (GTQ), al mayorista, tal como los publica el MAGA.
+- `productos.activo = TRUE` marca las series que el producto pronostica.
+- La vista `v_ultimo_dato` da el último mes con dato real de cada serie.

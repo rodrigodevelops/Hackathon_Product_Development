@@ -1,0 +1,17 @@
+# Secretos
+.env
+
+# Datos descargados (se versionan con DVC, no con git)
+data/raw/*
+!data/raw/.gitkeep
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# MLflow local
+mlruns/
+mlartifacts/
