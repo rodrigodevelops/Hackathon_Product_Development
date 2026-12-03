@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS cargas (
 --   * fecha siempre es el día 1 del mes;
 --   * nunca hay precios vacíos: un mes sin oferta simplemente no tiene fila.
 CREATE TABLE IF NOT EXISTS precios (
-    producto_id  TEXT NOT NULL REFERENCES productos(id),
+    -- ON UPDATE CASCADE: si una serie cambia de id (por ejemplo, al activarla
+    -- con un nombre corto), sus precios la siguen sin volver a cargarlos.
+    producto_id  TEXT NOT NULL REFERENCES productos(id) ON UPDATE CASCADE,
     fecha        DATE NOT NULL CHECK (EXTRACT(DAY FROM fecha) = 1),
     precio       NUMERIC(12, 2) NOT NULL CHECK (precio > 0),
     carga_id     INTEGER REFERENCES cargas(id),

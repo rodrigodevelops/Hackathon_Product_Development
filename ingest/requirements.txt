@@ -1,0 +1,6 @@
+pandas>=2.2
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+pyyaml>=6.0
+requests>=2.32
+pytest>=8.0

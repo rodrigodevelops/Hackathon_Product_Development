@@ -1,0 +1,70 @@
+# Series que PrecioAlerta GT pronostica (productos.activo = TRUE).
+# El script de ingesta carga TODAS las series del MAGA; esta lista solo decide
+# cuáles se activan y con qué nombre corto las llama la API.
+#
+# Para cambiar la lista: edita este archivo y vuelve a correr la ingesta.
+# No hace falta volver a cargar los precios.
+#
+# mercado, producto y medida deben escribirse EXACTAMENTE como en el CSV del MAGA.
+# Todas estas series tienen datos desde 1998-2001 sin meses faltantes.
+
+productos:
+  - id: maiz-blanco
+    grupo: Granos básicos
+    mercado: La Terminal
+    producto: Maíz blanco, de primera
+    medida: Quintal
+
+  - id: frijol-negro
+    grupo: Granos básicos
+    mercado: La Terminal
+    producto: Frijol negro, de primera
+    medida: Quintal
+
+  - id: frijol-rojo
+    grupo: Granos básicos
+    mercado: La Terminal
+    producto: Frijol rojo, de primera
+    medida: Quintal
+
+  - id: arroz
+    grupo: Granos básicos
+    mercado: La Terminal
+    producto: Arroz oro, blanco de primera
+    medida: Quintal
+
+  - id: tomate
+    grupo: Vegetales
+    mercado: La Terminal
+    producto: Tomate de cocina, mediano, de primera
+    medida: Caja (45 - 50 lb)
+
+  - id: papa
+    grupo: Vegetales
+    mercado: La Terminal
+    producto: Papa Loman, lavada, grande, de primera
+    medida: Quintal
+
+  - id: guisquil
+    grupo: Vegetales
+    mercado: La Terminal
+    producto: Güisquil mediano, de primera
+    medida: Ciento (40.2 kg)
+
+  - id: zanahoria
+    grupo: Vegetales
+    mercado: La Terminal
+    producto: Zanahoria mediana, de primera
+    medida: Red (7 - 8 docenas) (13.92 kg)
+
+  - id: repollo
+    grupo: Vegetales
+    mercado: La Terminal
+    producto: Repollo blanco, mediano, de primera
+    medida: Red (12 - 15 unidades) (27 kg)
+
+  - id: limon-persa
+    grupo: Frutas
+    mercado: La Terminal
+    producto: Limón Persa, mediano
+    medida: Millar (110 kg)

@@ -17,5 +17,10 @@ solo por pull request aprobado por las otras dos personas del equipo.
 - No hay precios vacíos: un mes sin oferta no tiene fila. El modelado decide
   cómo tratar los huecos.
 - Precios en quetzales (GTQ), al mayorista, tal como los publica el MAGA.
-- `productos.activo = TRUE` marca las series que el producto pronostica.
+- `productos.activo = TRUE` marca las series que el producto pronostica. La
+  lista y sus `id` cortos están en [`ingest/productos.yml`](../ingest/productos.yml).
+  Las demás series tienen un `id` automático con `--` entre partes, por ejemplo
+  `la-terminal--maiz-amarillo-de-primera--quintal`.
+- Si una serie cambia de `id`, sus precios lo siguen (`ON UPDATE CASCADE`).
+- La tabla `cargas` registra de qué archivo salió cada precio (`precios.carga_id`).
 - La vista `v_ultimo_dato` da el último mes con dato real de cada serie.
