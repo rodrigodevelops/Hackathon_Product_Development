@@ -1,6 +1,5 @@
 # PrecioAlerta GT: todos los servicios se levantan con `docker compose up`.
-# Paso 1: solo Postgres. Los demás servicios se agregan en los siguientes pasos:
-#   mlflow (paso 3), airflow (paso 5), api y frontend (paso 6).
+# Hoy: Postgres y MLflow. Faltan airflow (paso 5), api y frontend (paso 6).
 name: precio-alerta-gt
 
 services:
@@ -24,5 +23,37 @@ services:
       timeout: 5s
       retries: 10
 
+  mlflow:
+    build: ./mlflow
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      # Experimentos y Model Registry en la base "mlflow" del mismo Postgres.
+      - --backend-store-uri=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/mlflow
+      # Los archivos de los modelos se guardan en un volumen y MLflow los sirve
+      # por HTTP, así funcionan igual desde tu máquina y desde otros contenedores.
+      - --artifacts-destination=/mlartifacts
+      - --serve-artifacts
+      # MLflow rechaza (403) cualquier nombre de host que no esté aquí.
+      # "mlflow" es el nombre con el que lo llaman la API y Airflow dentro de Docker.
+      - --allowed-hosts=mlflow,mlflow:5000,localhost,localhost:*,127.0.0.1,127.0.0.1:*
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlartifacts:/mlartifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s   # la primera vez crea sus tablas en Postgres
+
 volumes:
   pgdata:
+  mlartifacts:

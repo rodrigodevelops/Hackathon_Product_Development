@@ -1,0 +1,55 @@
+# Eventos que alteraron los precios. Cada uno se convierte en una variable 0/1
+# para los meses que toca (vista v_eventos_mes). Este archivo es la fuente de
+# verdad: un evento que se borra de aquí se borra de la base en la siguiente carga.
+#
+# tipo: clima | social | sanitario | economico
+# Los precios son mensuales: lo que importa es el mes, no el día exacto.
+
+eventos:
+  - id: mitch-1998
+    nombre: Huracán Mitch
+    tipo: clima
+    inicio: 1998-10-29
+    fin: 1998-11-30
+    descripcion: Lluvias e inundaciones en el norte y oriente; pérdidas en granos básicos.
+    fuente: Agregado por el equipo (no estaba en la propuesta)
+
+  - id: stan-2005
+    nombre: Tormenta Stan
+    tipo: clima
+    inicio: 2005-10-04
+    fin: 2005-10-31
+    descripcion: Deslaves e inundaciones en el altiplano occidental y la costa sur.
+    fuente: Agregado por el equipo (no estaba en la propuesta)
+
+  - id: agatha-2010
+    nombre: Tormenta Agatha
+    tipo: clima
+    inicio: 2010-05-29
+    fin: 2010-06-30
+    descripcion: Lluvias intensas y deslaves en el altiplano central.
+    fuente: Agregado por el equipo (no estaba en la propuesta)
+
+  - id: covid-2020
+    nombre: Restricciones por COVID-19
+    tipo: sanitario
+    inicio: 2020-03-22   # inicio del toque de queda
+    fin: 2020-06-30      # fin acordado en la propuesta; las restricciones siguieron por fases
+    descripcion: Toque de queda y restricciones de movilidad y comercio.
+    fuente: https://emisorasunidas.com/2020/03/22/inicia-toque-queda-guatemala-coronavirus/
+
+  - id: eta-iota-2020
+    nombre: Tormentas Eta e Iota
+    tipo: clima
+    inicio: 2020-11-04
+    fin: 2020-11-30
+    descripcion: Dos tormentas seguidas con inundaciones en el norte y oriente.
+    fuente: Propuesta del equipo
+
+  - id: bloqueos-2023
+    nombre: Paro nacional y bloqueos de carreteras
+    tipo: social
+    inicio: 2023-10-02
+    fin: 2023-10-20      # aproximado: los pasos se fueron habilitando a mitad de mes
+    descripcion: Bloqueos en carreteras de todo el país durante más de diez días; afectaron el transporte de alimentos.
+    fuente: https://emisorasunidas.com/2023/10/11/bloqueos-carreteras-protestas-11-octubre-decimo-dia/

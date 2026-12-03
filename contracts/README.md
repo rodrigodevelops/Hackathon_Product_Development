@@ -9,6 +9,16 @@ solo por pull request aprobado por las otras dos personas del equipo.
 | 2. JSON del pronóstico | Modelado → API | pendiente (persona 3) |
 | 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
 
+## Variables externas (para el modelado)
+
+| Vista | Columnas | Uso |
+|---|---|---|
+| `v_clima_region` | `region, fecha, lluvia_mm, dias_lluvia, temp_media_c, zonas` | Clima mensual promedio por región; usar con rezago |
+| `v_eventos_mes` | `evento_id, tipo, fecha` | Una fila por evento y mes afectado: variable 0/1 |
+
+Ambas usan `fecha` en día 1 del mes, igual que `precios`, así que se unen directo.
+La relación sugerida entre productos y regiones está en [`ingest/zonas.yml`](../ingest/zonas.yml).
+
 ## Contrato 1: reglas de la tabla `precios`
 
 - Una serie es **mercado + producto + medida**. Cada serie tiene un `id` corto

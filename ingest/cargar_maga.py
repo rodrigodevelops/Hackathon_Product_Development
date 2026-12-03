@@ -11,33 +11,17 @@ Si el MAGA corrige un precio en un archivo nuevo, se actualiza; si no cambió, n
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
 import psycopg
-from dotenv import load_dotenv
 
 from ingest import maga
+from ingest.db import RAIZ, asegurar_esquema, conectar
 from ingest.descargar import descargar
 
-RAIZ = Path(__file__).resolve().parent.parent
 CONFIG = RAIZ / "ingest" / "productos.yml"
 FUENTE = "MAGA datos abiertos, precios mensuales"
-
-
-def conectar() -> psycopg.Connection:
-    load_dotenv(RAIZ / ".env")
-    faltan = [v for v in ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"] if not os.getenv(v)]
-    if faltan:
-        sys.exit(f"Faltan variables {faltan}. ¿Copiaste .env.example como .env?")
-    return psycopg.connect(
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=os.getenv("POSTGRES_PORT", "5432"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD"),
-        dbname=os.getenv("POSTGRES_DB"),
-    )
 
 
 def ya_cargado(con: psycopg.Connection, huella: str) -> bool:
@@ -134,6 +118,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"  series: {len(cat)}  activas: {int(cat['activo'].sum())}  último mes: {precios['fecha'].max():%Y-%m}")
 
     with conectar() as con:
+        asegurar_esquema(con)
         if ya_cargado(con, huella) and not args.forzar:
             print("\nEste archivo ya se había cargado (misma huella sha256). No hay nada que hacer.")
             print("Si cambiaste productos.yml, vuelve a correr con --forzar para actualizar la lista de activos.")

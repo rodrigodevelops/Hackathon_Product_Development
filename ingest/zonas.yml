@@ -1,0 +1,30 @@
+# Zonas donde se mide el clima, agrupadas por región productora.
+# Las coordenadas son las cabeceras departamentales.
+#
+# PROPUESTA INICIAL: validen las zonas con el MAGA (sección SMC > Producción y
+# Épocas de siembra y cosecha de precios.maga.gob.gt) antes de usarlas en el modelo.
+#
+# Relación sugerida entre productos y regiones:
+#   granos     -> maiz-blanco, frijol-negro, frijol-rojo
+#   altiplano  -> papa, repollo, zanahoria, guisquil
+#   oriente    -> tomate
+#   costa_sur  -> limon-persa
+#   (arroz depende sobre todo de importaciones: el clima local pesa poco)
+
+fuente:
+  # Reanálisis ERA5: serie homogénea desde 1950, resolución de unos 9 km,
+  # con unos 5 días de retraso. Si Open-Meteo responde error, prueben con era5.
+  modelo: era5
+  desde: "1997-01-01"   # un año antes que los precios, para poder usar rezagos
+
+zonas:
+  - {id: peten,          nombre: Flores (Petén),           region: granos,    lat: 16.9300, lon: -89.8900}
+  - {id: alta-verapaz,   nombre: Cobán (Alta Verapaz),     region: granos,    lat: 15.4700, lon: -90.3700}
+  - {id: jutiapa,        nombre: Jutiapa,                  region: granos,    lat: 14.2900, lon: -89.9000}
+  - {id: chiquimula,     nombre: Chiquimula,               region: granos,    lat: 14.8000, lon: -89.5400}
+  - {id: huehuetenango,  nombre: Huehuetenango,            region: altiplano, lat: 15.3200, lon: -91.4700}
+  - {id: quetzaltenango, nombre: Quetzaltenango,           region: altiplano, lat: 14.8400, lon: -91.5200}
+  - {id: chimaltenango,  nombre: Chimaltenango,            region: altiplano, lat: 14.6600, lon: -90.8200}
+  - {id: solola,         nombre: Sololá,                   region: altiplano, lat: 14.7700, lon: -91.1800}
+  - {id: baja-verapaz,   nombre: Salamá (Baja Verapaz),    region: oriente,   lat: 15.1000, lon: -90.3200}
+  - {id: escuintla,      nombre: Escuintla,                region: costa_sur, lat: 14.3000, lon: -90.7900}

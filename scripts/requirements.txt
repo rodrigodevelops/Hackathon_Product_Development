@@ -1,0 +1,4 @@
+# Debe ser la misma versión que el servidor (mlflow/Dockerfile).
+mlflow==3.17.2
+pandas>=2.2
+python-dotenv>=1.0

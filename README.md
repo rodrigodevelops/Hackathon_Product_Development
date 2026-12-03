@@ -4,7 +4,7 @@ Pronostica los precios de los alimentos básicos en Guatemala a partir de los
 [datos abiertos del MAGA](https://precios.maga.gob.gt/otros/datos-abiertos/) y
 explica en lenguaje sencillo qué comprar y cuándo.
 
-> Estado: en construcción. Base de datos (paso 1) e ingesta del MAGA (paso 2).
+> Estado: en construcción. Base de datos, ingesta del MAGA, MLflow y variables externas.
 
 ## Requisitos
 
@@ -18,9 +18,14 @@ explica en lenguaje sencillo qué comprar y cuándo.
 git clone <url-del-repo>
 cd precio-alerta-gt
 cp .env.example .env        # y cambia la clave de Postgres
-docker compose up -d
-docker compose ps           # db debe aparecer como "healthy"
+docker compose up -d --build
+docker compose ps           # db y mlflow deben aparecer como "healthy"
 ```
+
+| Servicio | Dirección |
+|---|---|
+| Postgres | `localhost:5432` |
+| MLflow | <http://localhost:5000> |
 
 Para revisar que se crearon las tablas:
 
@@ -76,11 +81,52 @@ qué nombre corto las llama la API. Después de editarla:
 python -m ingest.cargar_maga --archivo "data/raw/<nombre del archivo>.zip" --forzar
 ```
 
+## Cargar las variables externas
+
+```powershell
+python -m ingest.cargar_eventos          # calendario de eventos (segundos)
+python -m ingest.cargar_clima            # clima desde 1997 (uno o dos minutos)
+python -m ingest.cargar_clima --meses 6  # actualización: solo los últimos 6 meses
+```
+
+- **Eventos** ([`ingest/eventos.yml`](ingest/eventos.yml)): huracanes, COVID-19,
+  bloqueos. La vista `v_eventos_mes` da una fila por evento y mes afectado, para
+  usarla como variable 0/1.
+- **Clima** ([`ingest/zonas.yml`](ingest/zonas.yml)): lluvia total, días con
+  lluvia y temperatura media por mes, en 10 zonas productoras. La vista
+  `v_clima_region` da el promedio por región (`granos`, `altiplano`, `oriente`,
+  `costa_sur`). Solo se guardan meses completos.
+
+Las tablas se crean solas la primera vez que corre cualquier script de ingesta;
+no hace falta borrar el volumen de Postgres.
+
 ### Pruebas
 
 ```powershell
 python -m pytest ingest
 ```
+
+## MLflow
+
+Guarda los experimentos del modelado y el Model Registry. Usa la base `mlflow`
+del mismo Postgres y guarda los archivos de los modelos en el volumen
+`mlartifacts`.
+
+Para comprobar que funciona de punta a punta (registrar, poner alias y cargar un modelo):
+
+```powershell
+pip install -r scripts/requirements.txt
+python scripts/probar_mlflow.py
+```
+
+Reglas para el equipo:
+
+- **Misma versión:** el cliente debe ser `mlflow==3.17.2`, igual que el servidor
+  ([`mlflow/Dockerfile`](mlflow/Dockerfile)).
+- **Desde tu máquina:** `MLFLOW_TRACKING_URI=http://localhost:5000`.
+- **Desde otro contenedor** (API, Airflow): `MLFLOW_TRACKING_URI=http://mlflow:5000`.
+- Si agregas un servicio que llame a MLflow con otro nombre de host, súmalo a
+  `--allowed-hosts` en el compose; si no, MLflow responde 403.
 
 ## Estructura
 
@@ -94,15 +140,24 @@ precio-alerta-gt/
 │   ├── maga.py          #   lectura y limpieza (sin base de datos)
 │   ├── descargar.py     #   busca y descarga el archivo vigente del portal
 │   ├── productos.yml    #   series activas y sus nombres cortos
+│   ├── cargar_clima.py  #   clima mensual por zona (Open-Meteo)
+│   ├── cargar_eventos.py#   calendario de eventos
+│   ├── zonas.yml        #   zonas productoras donde se mide el clima
+│   ├── eventos.yml      #   eventos que alteraron los precios
 │   └── tests/           #   pruebas con pytest
+├── mlflow/Dockerfile    # servidor de MLflow con driver de Postgres
+├── scripts/             # utilidades (prueba de MLflow)
 ├── contracts/           # contratos entre capas
 └── data/raw/            # archivos descargados (no se suben a git)
 ```
 
-## Fuente de datos
+## Fuentes de datos
 
-Precios mensuales al mayorista del Sistema de Información de Mercados del
-Ministerio de Agricultura, Ganadería y Alimentación (MAGA) de Guatemala.
+- **Precios:** precios mensuales al mayorista del Sistema de Información de
+  Mercados del Ministerio de Agricultura, Ganadería y Alimentación (MAGA) de Guatemala.
+- **Clima:** [Open-Meteo](https://open-meteo.com/) (Zippenfenig, P., 2023,
+  Open-Meteo.com Weather API, Zenodo), con datos del reanálisis ERA5-Land del
+  Copernicus Climate Change Service (Muñoz Sabater, J., 2019). Uso no comercial.
 
 ## Licencia
 
