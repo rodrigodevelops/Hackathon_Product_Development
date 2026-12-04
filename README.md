@@ -76,7 +76,7 @@ Cómo trabajamos:
 - **Cada máquina entrena su propio modelo:** cada integrante tiene su propio
   MLflow local, así que un modelo registrado en una máquina no aparece en las
   demás. El DAG entrena en cada una con los mismos datos versionados.
-- **Antes de abrir un pull request:** `python -m pytest ingest scripts` y, si
+- **Antes de subir tus cambios:** `python -m pytest ingest scripts` y, si
   tocaste algo de Docker, `docker compose up -d --build` y
   `python scripts/verificar.py`.
 

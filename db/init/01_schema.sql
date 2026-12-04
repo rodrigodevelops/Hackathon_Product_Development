@@ -1,5 +1,4 @@
 -- Contrato 1: tablas de precios de PrecioAlerta GT.
--- Cualquier cambio a este archivo se hace por pull request aprobado por el equipo.
 -- Se ejecuta solo la primera vez que arranca Postgres (con el volumen vacío).
 
 -- Catálogo de series. Una serie es la combinación mercado + producto + medida,

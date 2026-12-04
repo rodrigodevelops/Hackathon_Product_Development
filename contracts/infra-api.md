@@ -26,7 +26,7 @@ esqueleto que funciona: reemplaza el contenido, no la estructura.
 4. **Punto de entrada de la interfaz:** `frontend/app.py`.
 5. **Configuración solo por variables de entorno.** Nada de direcciones, claves
    ni nombres de modelos escritos en el código. Si necesitas una variable nueva,
-   avísame y la agrego al compose y a `.env.example`.
+   agrégala al servicio `api` en `docker-compose.yml` y a `.env.example`.
 6. **Dependencias:** agrégalas a `api/requirements.txt` o
    `frontend/requirements.txt`, con versión fija. MLflow debe ser `3.17.2`,
    igual que el servidor.
@@ -68,14 +68,9 @@ streamlit run frontend/app.py           # en otra terminal
 En tu máquina las variables salen del `.env` (Postgres en `localhost`, MLflow
 en `http://localhost:5000`).
 
-Antes de abrir un pull request, prueba que funcione dentro de Docker:
+Antes de subir tus cambios, prueba que funcione dentro de Docker:
 
 ```powershell
 docker compose up -d --build api frontend
 docker compose ps        # api y frontend deben decir "healthy"
 ```
-
-## Cambios a este contrato
-
-Cualquier cambio a `docker-compose.yml`, a los `Dockerfile` o a estas reglas se
-hace por pull request y lo aprueba la persona 1.

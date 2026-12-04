@@ -1,7 +1,6 @@
 # Contratos
 
-Acuerdos de cómo pasa la información entre las capas del proyecto. Se cambian
-solo por pull request aprobado por las otras dos personas del equipo.
+Acuerdos de cómo pasa la información entre las capas del proyecto.
 
 | Contrato | Entre | Dónde está |
 |---|---|---|

@@ -105,7 +105,7 @@ Esto también demuestra que el entrenamiento es reproducible.
 python -m modelado.entrenar      # en tu máquina, con .venv activo
 ```
 
-Y dentro de Airflow, antes de abrir el pull request:
+Y dentro de Airflow, antes de subir tus cambios:
 
 ```powershell
 docker compose up -d --build
@@ -114,8 +114,3 @@ python scripts/verificar.py --dag
 
 La tarea `entrenar_modelos` debe quedar en verde y el modelo debe aparecer en
 <http://localhost:5000> con el alias `champion`.
-
-## Cambios a este contrato
-
-Cambios a `airflow/requirements.txt`, al DAG o al compose: por pull request,
-los aprueba la persona 1.
