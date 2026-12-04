@@ -1,0 +1,10 @@
+# GitHub asigna como revisor a la persona 1 en los pull requests que toquen
+# la infraestructura. Ver la sección "Para el equipo" del README.
+docker-compose.yml   @rodrigodevelops
+.dockerignore        @rodrigodevelops
+**/Dockerfile        @rodrigodevelops
+**/requirements.txt  @rodrigodevelops
+db/                  @rodrigodevelops
+airflow/             @rodrigodevelops
+.dvc/                @rodrigodevelops
+scripts/verificar.py @rodrigodevelops

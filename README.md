@@ -69,7 +69,22 @@ Cada capa tiene una guía con lo que necesita saber de la infraestructura:
 - **API e interfaz (persona 3):** [`contracts/infra-api.md`](contracts/infra-api.md)
 - **Contratos de datos entre capas:** [`contracts/README.md`](contracts/README.md)
 
-Cada integrante crea su propio `.env` desde `.env.example`; no se comparte.
+Cómo trabajamos:
+
+- **Cada integrante crea su propio `.env`** desde `.env.example`; no se
+  comparte. Tampoco el token de DagsHub, que va en `.dvc/config.local`.
+- **Ramas y pull requests:** nadie trabaja directo en `main`. Cada cambio va en
+  una rama y entra por pull request.
+- **Infraestructura:** los cambios a `docker-compose.yml`, los `Dockerfile`, los
+  `requirements.txt`, `db/`, `airflow/` y `.dvc/` los revisa la persona 1
+  (GitHub la asigna sola, por [`.github/CODEOWNERS`](.github/CODEOWNERS)).
+- **Contratos:** los cambios a `contracts/` los aprueban las otras dos personas.
+- **Cada máquina entrena su propio modelo:** cada integrante tiene su propio
+  MLflow local, así que un modelo registrado en una máquina no aparece en las
+  demás. El DAG entrena en cada una con los mismos datos versionados.
+- **Antes de abrir un pull request:** `python -m pytest ingest scripts` y, si
+  tocaste algo de Docker, `docker compose up -d --build` y
+  `python scripts/verificar.py`.
 
 ## Cargar los datos a mano
 
