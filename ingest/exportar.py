@@ -19,8 +19,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ingest.db import RAIZ, asegurar_esquema, conectar
-
+# Sin importar ingest.db aquí: así version_datos() se puede usar sin tener
+# instalado el driver de Postgres (el modelado solo lee archivos).
+RAIZ = Path(__file__).resolve().parent.parent
 DESTINO = RAIZ / "data" / "procesado"
 
 # Cada archivo: consulta y orden fijo de filas (necesario para que sea determinista).
@@ -88,6 +89,8 @@ def main(argv: list[str] | None = None) -> None:
     anterior = None
     if (args.destino / "manifiesto.json").exists():
         anterior = version_datos(args.destino)
+
+    from ingest.db import asegurar_esquema, conectar
 
     with conectar() as con:
         asegurar_esquema(con)

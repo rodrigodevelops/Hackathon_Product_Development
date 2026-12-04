@@ -9,6 +9,7 @@ solo por pull request aprobado por las otras dos personas del equipo.
 | 2. JSON del pronóstico | Modelado → API | pendiente (persona 3) |
 | 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
 | Infraestructura de la API e interfaz | Infraestructura → API | [`infra-api.md`](infra-api.md) |
+| Infraestructura del modelado | Infraestructura → Modelado | [`modelado.md`](modelado.md) |
 
 ## Datos para entrenar (persona 2)
 

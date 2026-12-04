@@ -61,6 +61,16 @@ python scripts/verificar.py -p prueba-limpia --dag
 Al terminar, bórrala con `docker compose -p prueba-limpia down -v` y vuelve a
 levantar tu instalación con `docker compose up -d` en tu carpeta de siempre.
 
+## Para el equipo
+
+Cada capa tiene una guía con lo que necesita saber de la infraestructura:
+
+- **Modelado (persona 2):** [`contracts/modelado.md`](contracts/modelado.md)
+- **API e interfaz (persona 3):** [`contracts/infra-api.md`](contracts/infra-api.md)
+- **Contratos de datos entre capas:** [`contracts/README.md`](contracts/README.md)
+
+Cada integrante crea su propio `.env` desde `.env.example`; no se comparte.
+
 ## Cargar los datos a mano
 
 El DAG de Airflow hace todo esto solo. Para correr cada paso desde tu máquina
