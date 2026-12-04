@@ -98,6 +98,15 @@ def test_ultimo_mes_completo(hoy, esperado):
     assert clima.ultimo_mes_completo(hoy) == esperado
 
 
+@pytest.mark.parametrize("tiene_datos, meses, esperado", [
+    (True, 6, date(2026, 5, 1)),     # actualización normal: mayo a octubre
+    (False, 6, date(1997, 1, 1)),    # zona vacía: toda la historia aunque se pidan 6 meses
+    (True, None, date(1997, 1, 1)),  # sin --meses: toda la historia
+])
+def test_inicio_por_zona(tiene_datos, meses, esperado):
+    assert clima.inicio_zona(tiene_datos, date(1997, 1, 1), date(2026, 10, 31), meses) == esperado
+
+
 def test_zonas_yml_del_repo_es_valido():
     fuente, zonas = clima.leer_zonas(CONFIG / "zonas.yml")
     assert fuente["modelo"] and len(zonas) >= 1

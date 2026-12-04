@@ -4,56 +4,67 @@ Pronostica los precios de los alimentos básicos en Guatemala a partir de los
 [datos abiertos del MAGA](https://precios.maga.gob.gt/otros/datos-abiertos/) y
 explica en lenguaje sencillo qué comprar y cuándo.
 
-> Estado: en construcción. Infraestructura completa; la API y la interfaz son por ahora esqueletos.
+> Estado: infraestructura completa. El modelado (`modelado/`) y la API e interfaz
+> reales están en desarrollo; por ahora la API y la interfaz son esqueletos.
 
-## Requisitos
+## Inicio rápido
 
-- Docker y Docker Compose
-- Git
-- Python 3.11 o más reciente (para correr la ingesta desde tu máquina)
+Requisitos: Docker Desktop (con al menos 4 GB de memoria en Settings >
+Resources), Git y Python 3.11 o más reciente.
 
-## Cómo levantarlo
-
-```bash
-git clone <url-del-repo>
-cd precio-alerta-gt
-cp .env.example .env        # y cambia la clave de Postgres
-docker compose up -d --build
-docker compose ps           # todos "healthy", menos airflow-init, que termina solo
+```powershell
+git clone https://github.com/rodrigodevelops/Hackathon_Product_Development.git
+cd Hackathon_Product_Development
+copy .env.example .env               # en Mac o Linux: cp .env.example .env
 ```
+
+Abre `.env` y cambia `POSTGRES_PASSWORD` (solo letras, números y guiones) y
+`AIRFLOW_SECRET` (genera uno con `python -c "import secrets; print(secrets.token_hex(32))"`).
+Para usar el LLM, pon tu `OPENROUTER_API_KEY`. Después:
+
+```powershell
+docker compose up -d --build         # la primera vez tarda varios minutos
+python scripts/verificar.py --dag    # espera a que todo arranque, carga los datos y revisa todo
+```
+
+`--dag` corre el DAG de Airflow una vez: descarga los precios del MAGA y 30
+años de clima, valida, exporta y entrena. Tarda unos minutos y necesita
+internet. Debe terminar con **Todo funciona**.
 
 | Servicio | Dirección |
 |---|---|
-| Postgres | `localhost:5432` |
-| MLflow | <http://localhost:5000> |
-| Airflow | <http://localhost:8080> (sin usuario ni clave) |
-| API | <http://localhost:8000> (documentación en `/docs`) |
 | Interfaz | <http://localhost:8501> |
+| API | <http://localhost:8000> (documentación en `/docs`) |
+| Airflow | <http://localhost:8080> (sin usuario ni clave) |
+| MLflow | <http://localhost:5000> |
+| Postgres | `localhost:5432` |
 
-Docker Desktop necesita al menos 4 GB de memoria asignada para Airflow
-(Settings > Resources).
+Para revisar el sistema en cualquier momento (por ejemplo antes de una demo),
+sin volver a cargar datos: `python scripts/verificar.py`.
 
-Para revisar que se crearon las tablas:
+### Prueba desde cero
 
-```bash
-docker compose exec db psql -U precioalerta -d precios -c "\dt"
+Para comprobar que el repositorio funciona en una máquina limpia sin tocar tu
+instalación, clónalo en otra carpeta y levántalo con otro nombre de proyecto
+(`-p`), que usa volúmenes nuevos y vacíos:
+
+```powershell
+docker compose down                  # en tu carpeta de siempre: libera los puertos (no borra datos)
+cd C:\temp
+git clone https://github.com/rodrigodevelops/Hackathon_Product_Development.git prueba-limpia
+cd prueba-limpia
+copy ..\ruta\a\tu\.env .env          # o crea uno nuevo desde .env.example
+docker compose -p prueba-limpia up -d --build
+python scripts/verificar.py -p prueba-limpia --dag
 ```
 
-Debe mostrar las tablas `cargas`, `precios` y `productos`.
+Al terminar, bórrala con `docker compose -p prueba-limpia down -v` y vuelve a
+levantar tu instalación con `docker compose up -d` en tu carpeta de siempre.
 
-### Si cambias algo en `db/init/`
+## Cargar los datos a mano
 
-Los scripts de `db/init/` solo se ejecutan la primera vez, cuando el volumen
-de Postgres está vacío. Para volver a crearlo desde cero (**borra los datos**):
-
-```bash
-docker compose down -v
-docker compose up -d
-```
-
-## Cargar los precios del MAGA
-
-Con la base de datos levantada, instala las dependencias una sola vez:
+El DAG de Airflow hace todo esto solo. Para correr cada paso desde tu máquina
+(útil al desarrollar), instala las dependencias una sola vez:
 
 ```powershell
 python -m venv .venv
@@ -61,7 +72,9 @@ python -m venv .venv
 pip install -r ingest/requirements.txt
 ```
 
-Luego carga los datos, ya sea descargándolos del portal del MAGA:
+### Precios del MAGA
+
+Descargándolos del portal del MAGA:
 
 ```powershell
 python -m ingest.cargar_maga --descargar
@@ -87,12 +100,12 @@ qué nombre corto las llama la API. Después de editarla:
 python -m ingest.cargar_maga --archivo "data/raw/<nombre del archivo>.zip" --forzar
 ```
 
-## Cargar las variables externas
+### Variables externas
 
 ```powershell
 python -m ingest.cargar_eventos          # calendario de eventos (segundos)
 python -m ingest.cargar_clima            # clima desde 1997 (uno o dos minutos)
-python -m ingest.cargar_clima --meses 6  # actualización: solo los últimos 6 meses
+python -m ingest.cargar_clima --meses 6  # actualización: últimos 6 meses (una zona sin datos baja toda su historia)
 ```
 
 - **Eventos** ([`ingest/eventos.yml`](ingest/eventos.yml)): huracanes, COVID-19,
@@ -119,7 +132,7 @@ código 1, y en Airflow eso detiene el entrenamiento.
 ### Pruebas
 
 ```powershell
-python -m pytest ingest
+python -m pytest ingest scripts
 ```
 
 ## Versionar los datos (DVC)
@@ -220,6 +233,19 @@ Reglas para el equipo:
 - Si agregas un servicio que llame a MLflow con otro nombre de host, súmalo a
   `--allowed-hosts` en el compose; si no, MLflow responde 403.
 
+## Problemas comunes
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| Un servicio no se conecta a Postgres después de cambiar la clave | `POSTGRES_PASSWORD` solo se aplica la primera vez que arranca Postgres | Cambiarla también dentro de la base: `docker compose exec db psql -U precioalerta -d precios -c "ALTER USER precioalerta WITH PASSWORD 'nueva';"`, luego `docker compose up -d` |
+| MLflow o Airflow no conectan, y la clave tiene `@ : / #` | La clave va dentro de una URL de conexión | Usar solo letras, números y guiones |
+| Un cambio en `db/init/` no se aplica | Esos scripts solo corren con el volumen vacío | Los scripts de ingesta aplican `01_` y `02_` solos; para empezar de cero: `docker compose down -v` (**borra los datos**) |
+| MLflow responde 403 a otro contenedor | Su nombre de host no está en `--allowed-hosts` | Agregarlo en `docker-compose.yml` |
+| Las tareas de Airflow fallan sin log, o la interfaz no muestra logs | Los servicios de Airflow no comparten el secreto | Revisar que `AIRFLOW_SECRET` esté en `.env` y recrear: `docker compose up -d` |
+| Airflow se reinicia o se queda lento | Poca memoria para Docker | Subir a 4 GB o más en Docker Desktop > Settings > Resources |
+| `dvc push` da 401 | Falta el token de DagsHub o está mal | Repetir la configuración del token (sección DVC) |
+| `cargar_clima` dice que la lluvia viene vacía | El modelo de Open-Meteo no trae lluvia diaria | Diagnosticar con `python -m ingest.cargar_clima --diagnosticar`; usar `era5` |
+
 ## Estructura
 
 ```
@@ -247,7 +273,9 @@ precio-alerta-gt/
 │   ├── requirements.txt #   librerías que usan las tareas
 │   ├── crear_bd.py      #   crea la base "airflow" si falta
 │   └── dags/            #   DAG mensual actualizar_datos
-├── scripts/             # utilidades (prueba de MLflow)
+├── scripts/
+│   ├── verificar.py     #   revisa que todo funcione (servicios, direcciones, datos, DAG)
+│   └── probar_mlflow.py #   prueba de punta a punta de MLflow
 ├── contracts/           # contratos entre capas
 └── data/                # versionado con DVC, no con git
     ├── raw/             #   archivos descargados del MAGA

@@ -50,6 +50,14 @@ def ultimo_mes_completo(hoy: date | None = None) -> date:
     return primero_del_mes - timedelta(days=1)
 
 
+def inicio_zona(tiene_datos: bool, desde: date, fin: date, meses: int | None) -> date:
+    """Desde cuándo descargar una zona: los últimos `meses` si ya tiene datos,
+    o toda la historia desde `desde` si todavía no tiene ninguno."""
+    if meses and tiene_datos:
+        return (pd.Timestamp(fin.replace(day=1)) - pd.DateOffset(months=meses - 1)).date()
+    return desde
+
+
 def pedir(lat: float, lon: float, inicio: date, fin: date, modelo: str,
           sesion: requests.Session | None = None, reintentos: int = 3) -> pd.DataFrame:
     """Clima diario de un punto. Reintenta si Open-Meteo pide esperar (429) o falla la red."""

@@ -49,15 +49,14 @@ def main(argv: list[str] | None = None) -> None:
         print("Meses completos:", len(clima.mensual(diario)))
         return
 
-    if args.meses:
-        inicio = (pd.Timestamp(fin.replace(day=1)) - pd.DateOffset(months=args.meses - 1)).date()
-    else:
-        inicio = date.fromisoformat(str(fuente["desde"]))
+    desde = date.fromisoformat(str(fuente["desde"]))
     etiqueta = f"open-meteo {fuente['modelo']}"
-    print(f"Clima de {len(zonas)} zonas, {inicio:%Y-%m} a {fin:%Y-%m} ({etiqueta})")
+    alcance = f"últimos {args.meses} meses" if args.meses else f"desde {desde:%Y-%m}"
+    print(f"Clima de {len(zonas)} zonas, {alcance} hasta {fin:%Y-%m} ({etiqueta})")
 
     with conectar() as con:
         asegurar_esquema(con)
+        con_datos = {r[0] for r in con.execute("SELECT DISTINCT zona_id FROM clima_mensual")}
         con.cursor().executemany(
             """INSERT INTO zonas (id, nombre, region, lat, lon) VALUES (%s, %s, %s, %s, %s)
                ON CONFLICT (id) DO UPDATE SET nombre = EXCLUDED.nombre, region = EXCLUDED.region,
@@ -69,6 +68,11 @@ def main(argv: list[str] | None = None) -> None:
         sesion = requests.Session()
         fallidas = []
         for z in zonas.itertuples(index=False):
+            # Una zona sin datos (base nueva o zona recién agregada) baja toda su historia,
+            # aunque se haya pedido --meses: así un solo disparo del DAG deja todo cargado.
+            inicio = clima.inicio_zona(z.id in con_datos, desde, fin, args.meses)
+            if args.meses and z.id not in con_datos:
+                print(f"  {z.id:<15} sin datos todavía: se descarga la historia desde {desde:%Y-%m}")
             try:
                 diario = clima.pedir(z.lat, z.lon, inicio, fin, fuente["modelo"], sesion)
                 meses = clima.mensual(diario)
