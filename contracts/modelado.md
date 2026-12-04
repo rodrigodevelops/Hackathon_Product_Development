@@ -14,8 +14,11 @@ python scripts/verificar.py --dag    # carga todos los datos (unos minutos, nece
 ```
 
 Al terminar tienes `data/procesado/` con los datos listos y MLflow en
-<http://localhost:5000>. Si solo quieres los archivos, sin levantar nada:
-`pip install "dvc==3.67.1"` y `dvc pull`.
+<http://localhost:5000>.
+
+Si solo quieres los archivos sin levantar nada, o necesitas los datos exactos
+de un commit anterior, usa DVC. Necesitas una cuenta gratuita en DagsHub y un
+token, incluso para leer (ver la sección DVC del [README](../README.md)).
 
 ## Los datos
 

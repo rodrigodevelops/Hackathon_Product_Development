@@ -152,25 +152,27 @@ que se entrena) se versionan con [DVC](https://dvc.org/). Git guarda solo los
 archivos `data/*.dvc`, que son la huella de los datos; los datos viven en el
 remoto de DVC, en [DagsHub](https://dagshub.com/rodrigodevelops/Hackathon_Product_Development).
 
-**Para bajar los datos** después de clonar el repositorio (no necesita cuenta):
+**No hace falta DVC para correr el proyecto:** `python scripts/verificar.py --dag`
+descarga los datos directo del MAGA y de Open-Meteo. DVC sirve para versionar
+y para reproducir un entrenamiento con los datos exactos de un commit.
+
+**Para usar DVC** hace falta una cuenta gratuita en DagsHub y un token, también
+para solo leer: el repositorio de DagsHub está conectado a GitHub y su
+almacenamiento responde 401 a quien no se identifica, aunque el repositorio
+sea público. El token se crea en DagsHub en avatar → Your Settings → Tokens.
+Se configura una sola vez, después de clonar:
 
 ```powershell
 pip install "dvc==3.67.1"
-dvc pull
-```
-
-**Para poder subir datos** (`dvc push`) hay que ser colaborador del repositorio
-en DagsHub y configurar un token una sola vez. El token se crea en DagsHub en
-avatar → Your Settings → Tokens:
-
-```powershell
 dvc remote modify origin --local auth basic
 dvc remote modify origin --local user <tu-usuario-de-dagshub>
 dvc remote modify origin --local password <tu-token>
+dvc pull
 ```
 
 El `--local` guarda el token en `.dvc/config.local`, que nunca se sube a Git.
-En `.dvc/config` solo queda la dirección del remoto.
+En `.dvc/config` solo queda la dirección del remoto. Para **subir** datos
+(`dvc push`) además hay que ser colaborador del repositorio en DagsHub.
 
 **Para publicar una versión nueva** (después de que corre el DAG o de una carga a mano):
 
@@ -180,10 +182,14 @@ dvc add data/raw data/procesado
 git add data/raw.dvc data/procesado.dvc
 git commit -m "Datos: precios a <mes>"
 dvc push
+dvc status -c                    # debe decir "in sync"; si no, repite dvc push
 git push
 ```
 
 Si la versión no cambió, `dvc add` no modifica nada y no hace falta commit.
+**Nunca hagas `git push` si `dvc push` falló o se cortó:** GitHub quedaría con
+huellas de datos que no existen en DagsHub, y `dvc pull` fallaría a todos con
+"Some of the cache files do not exist neither locally nor on remote".
 
 **Para volver a los datos de un commit anterior:**
 
