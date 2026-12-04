@@ -4,7 +4,7 @@ Pronostica los precios de los alimentos básicos en Guatemala a partir de los
 [datos abiertos del MAGA](https://precios.maga.gob.gt/otros/datos-abiertos/) y
 explica en lenguaje sencillo qué comprar y cuándo.
 
-> Estado: en construcción. Base de datos, ingesta del MAGA, MLflow y variables externas.
+> Estado: en construcción. Base de datos, ingesta del MAGA, MLflow, variables externas y Airflow.
 
 ## Requisitos
 
@@ -19,13 +19,17 @@ git clone <url-del-repo>
 cd precio-alerta-gt
 cp .env.example .env        # y cambia la clave de Postgres
 docker compose up -d --build
-docker compose ps           # db y mlflow deben aparecer como "healthy"
+docker compose ps           # todos "healthy", menos airflow-init, que termina solo
 ```
 
 | Servicio | Dirección |
 |---|---|
 | Postgres | `localhost:5432` |
 | MLflow | <http://localhost:5000> |
+| Airflow | <http://localhost:8080> (sin usuario ni clave) |
+
+Docker Desktop necesita al menos 4 GB de memoria asignada para Airflow
+(Settings > Resources).
 
 Para revisar que se crearon las tablas:
 
@@ -100,11 +104,46 @@ python -m ingest.cargar_clima --meses 6  # actualización: solo los últimos 6 m
 Las tablas se crean solas la primera vez que corre cualquier script de ingesta;
 no hace falta borrar el volumen de Postgres.
 
+### Validar los datos
+
+```powershell
+python -m ingest.validar
+```
+
+Revisa que las series activas tengan precios recientes, que todas las zonas
+tengan el clima al día y que haya eventos. Si encuentra un error termina con
+código 1, y en Airflow eso detiene el entrenamiento.
+
 ### Pruebas
 
 ```powershell
 python -m pytest ingest
 ```
+
+## Airflow
+
+El DAG `actualizar_datos` ([`airflow/dags/actualizar_datos.py`](airflow/dags/actualizar_datos.py))
+corre el día 10 de cada mes a las 6:00 (hora de Guatemala):
+
+```
+cargar_precios_maga → cargar_eventos → cargar_clima → validar_datos → entrenar_modelos
+```
+
+Cada tarea llama a los mismos scripts de `ingest/` que se corren a mano.
+`entrenar_modelos` corre `modelado/entrenar.py` cuando exista; mientras tanto
+solo avisa que está pendiente.
+
+Para correrlo sin esperar al día 10: abre <http://localhost:8080>, entra al DAG
+`actualizar_datos` y presiona **Trigger**. O desde la terminal:
+
+```powershell
+docker compose exec airflow-scheduler airflow dags trigger actualizar_datos
+```
+
+Las tareas corren dentro de Docker, así que se conectan a `db:5432` y a
+`http://mlflow:5000`, no a `localhost`. Si una tarea necesita otra librería de
+Python, agrégala a [`airflow/requirements.txt`](airflow/requirements.txt) y
+vuelve a construir con `docker compose up -d --build`.
 
 ## MLflow
 
@@ -144,8 +183,14 @@ precio-alerta-gt/
 │   ├── cargar_eventos.py#   calendario de eventos
 │   ├── zonas.yml        #   zonas productoras donde se mide el clima
 │   ├── eventos.yml      #   eventos que alteraron los precios
+│   ├── validar.py       #   revisa que los datos estén listos para entrenar
 │   └── tests/           #   pruebas con pytest
 ├── mlflow/Dockerfile    # servidor de MLflow con driver de Postgres
+├── airflow/
+│   ├── Dockerfile       #   Airflow 3.3.2 con las dependencias de ingest/
+│   ├── requirements.txt #   librerías que usan las tareas
+│   ├── crear_bd.py      #   crea la base "airflow" si falta
+│   └── dags/            #   DAG mensual actualizar_datos
 ├── scripts/             # utilidades (prueba de MLflow)
 ├── contracts/           # contratos entre capas
 └── data/raw/            # archivos descargados (no se suben a git)
@@ -156,8 +201,8 @@ precio-alerta-gt/
 - **Precios:** precios mensuales al mayorista del Sistema de Información de
   Mercados del Ministerio de Agricultura, Ganadería y Alimentación (MAGA) de Guatemala.
 - **Clima:** [Open-Meteo](https://open-meteo.com/) (Zippenfenig, P., 2023,
-  Open-Meteo.com Weather API, Zenodo), con datos del reanálisis ERA5-Land del
-  Copernicus Climate Change Service (Muñoz Sabater, J., 2019). Uso no comercial.
+  Open-Meteo.com Weather API, Zenodo), con datos del reanálisis ERA5 del
+  Copernicus Climate Change Service (Hersbach, H. et al., 2020). Uso no comercial.
 
 ## Licencia
 

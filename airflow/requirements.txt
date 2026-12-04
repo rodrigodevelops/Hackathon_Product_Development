@@ -1,0 +1,11 @@
+# Dependencias de ingest/ que necesitan las tareas de Airflow.
+pandas>=2.2
+psycopg[binary]>=3.2
+python-dotenv>=1.0
+pyyaml>=6.0
+requests>=2.32
+# Airflow 3 usa un driver asíncrono para su base en Postgres.
+asyncpg>=0.29
+psycopg2-binary>=2.9
+# Misma versión que el servidor de MLflow, para cuando el DAG entrene modelos.
+mlflow==3.17.2

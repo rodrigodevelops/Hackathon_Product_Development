@@ -12,8 +12,9 @@
 #   (arroz depende sobre todo de importaciones: el clima local pesa poco)
 
 fuente:
-  # Reanálisis ERA5: serie homogénea desde 1950, resolución de unos 9 km,
-  # con unos 5 días de retraso. Si Open-Meteo responde error, prueben con era5.
+  # Reanálisis ERA5: serie homogénea desde 1940, resolución de unos 25 km,
+  # con unos 5 días de retraso. No usar era5_land: en Open-Meteo no trae
+  # la lluvia diaria (precipitation_sum llega vacía).
   modelo: era5
   desde: "1997-01-01"   # un año antes que los precios, para poder usar rezagos
 

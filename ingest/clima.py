@@ -35,7 +35,7 @@ def leer_zonas(ruta: Path) -> tuple[dict, pd.DataFrame]:
     fuera = zonas[~zonas["lat"].between(13.5, 18.0) | ~zonas["lon"].between(-92.5, -88.0)]
     if not fuera.empty:
         raise ValueError(f"Estas zonas tienen coordenadas fuera de Guatemala:\n{fuera.to_string(index=False)}")
-    fuente.setdefault("modelo", "era5_land")
+    fuente.setdefault("modelo", "era5")
     fuente.setdefault("desde", "1997-01-01")
     return fuente, zonas[["id", "nombre", "region", "lat", "lon"]]
 

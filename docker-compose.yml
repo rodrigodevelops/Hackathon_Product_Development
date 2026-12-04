@@ -1,6 +1,41 @@
 # PrecioAlerta GT: todos los servicios se levantan con `docker compose up`.
-# Hoy: Postgres y MLflow. Faltan airflow (paso 5), api y frontend (paso 6).
+# Hoy: Postgres, MLflow y Airflow. Faltan la api y el frontend (paso 6).
 name: precio-alerta-gt
+
+# Configuración compartida por los cuatro servicios de Airflow.
+x-airflow-common: &airflow-common
+  build: ./airflow
+  image: precio-alerta-gt-airflow:3.3.2   # se construye una vez y la usan los cuatro servicios
+  restart: unless-stopped
+  environment: &airflow-env
+    # Airflow guarda su estado en la base "airflow" del mismo Postgres.
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/airflow
+    # LocalExecutor: las tareas corren dentro del scheduler, sin Celery ni Redis.
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Guatemala
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Todos los componentes deben compartir el mismo secreto, o las tareas no
+    # pueden hablar con el servidor y la interfaz no puede mostrar los logs.
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_SECRET:?Falta AIRFLOW_SECRET en .env}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET:?Falta AIRFLOW_SECRET en .env}
+    # Sin pantalla de inicio de sesión: todos entran como administrador.
+    # Aceptable en una máquina local; no lo dejen así en un servidor público.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    # Variables que usan los scripts de ingest/ dentro del contenedor.
+    PRECIOALERTA_PROYECTO: /opt/airflow/proyecto
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"   # puerto interno de Docker, no el de tu máquina
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./:/opt/airflow/proyecto          # el repositorio completo, para correr ingest/
+    - airflow-logs:/opt/airflow/logs
 
 services:
   db:
@@ -54,6 +89,62 @@ services:
       retries: 10
       start_period: 30s   # la primera vez crea sus tablas en Postgres
 
+  # Crea la base "airflow" si falta y aplica sus migraciones. Corre y termina.
+  airflow-init:
+    <<: *airflow-common
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "-c", "python /opt/airflow/proyecto/airflow/crear_bd.py && airflow db migrate"]
+
+  # Interfaz web y API interna que usan las tareas.
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Decide qué correr y cuándo; con LocalExecutor, también corre las tareas.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-apiserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Lee los archivos de airflow/dags y detecta cambios.
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
 volumes:
   pgdata:
   mlartifacts:
+  airflow-logs:
