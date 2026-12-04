@@ -74,7 +74,9 @@ def revisar_env(env: dict[str, str]) -> None:
 
 def compose(proyecto: str | None, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
     comando = ["docker", "compose"] + (["-p", proyecto] if proyecto else []) + list(args)
-    return subprocess.run(comando, cwd=RAIZ, capture_output=True, text=True, timeout=timeout)
+    # Los contenedores responden en UTF-8; sin esto, Windows lo lee como cp1252 y rompe los acentos.
+    return subprocess.run(comando, cwd=RAIZ, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def leer_ps(salida: str) -> dict[str, dict]:
