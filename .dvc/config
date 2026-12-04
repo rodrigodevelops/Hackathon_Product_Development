@@ -1,0 +1,5 @@
+[core]
+    autostage = true
+    remote = origin
+['remote "origin"']
+    url = https://dagshub.com/rodrigodevelops/Hackathon_Product_Development.dvc

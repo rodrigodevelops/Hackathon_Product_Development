@@ -1,0 +1,11 @@
+# Lo que NO entra a las imágenes de Docker (la API y el frontend se construyen
+# desde la raíz del repositorio).
+.env
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+data/
+mlruns/
+mlartifacts/
+*.zip

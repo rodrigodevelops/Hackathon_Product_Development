@@ -6,7 +6,12 @@
 2. **cargar_eventos**: sincroniza el calendario de `ingest/eventos.yml`.
 3. **cargar_clima**: actualiza los últimos 6 meses de clima (ERA5 corrige datos recientes).
 4. **validar_datos**: revisa que todo esté completo y al día. Si falla, no se entrena.
-5. **entrenar_modelos**: corre `modelado/entrenar.py` (persona 2) cuando exista.
+5. **exportar_datos**: guarda la foto de los datos en `data/procesado/` (la que se versiona con DVC).
+6. **entrenar_modelos**: corre `modelado/entrenar.py` (persona 2) cuando exista,
+   leyendo `data/procesado/`.
+
+Versionar con DVC (`dvc add` / `dvc push` / `git commit`) queda como paso manual:
+un commit al repositorio debe revisarlo una persona.
 
 Cada tarea llama a los mismos scripts que se corren a mano, así se prueban igual
 desde la terminal que desde Airflow.
@@ -59,6 +64,11 @@ with DAG(
         bash_command=en_proyecto("python -m ingest.validar"),
         retries=0,
     )
+    exportar = BashOperator(
+        task_id="exportar_datos",
+        bash_command=en_proyecto("python -m ingest.exportar"),
+        retries=0,
+    )
     entrenar = BashOperator(
         task_id="entrenar_modelos",
         bash_command=en_proyecto(
@@ -68,4 +78,4 @@ with DAG(
         retries=0,
     )
 
-    precios >> eventos >> clima >> validar >> entrenar
+    precios >> eventos >> clima >> validar >> exportar >> entrenar

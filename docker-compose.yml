@@ -1,5 +1,5 @@
 # PrecioAlerta GT: todos los servicios se levantan con `docker compose up`.
-# Hoy: Postgres, MLflow y Airflow. Faltan la api y el frontend (paso 6).
+# Servicios: Postgres, MLflow, Airflow, la API y la interfaz (Streamlit).
 name: precio-alerta-gt
 
 # Configuración compartida por los cuatro servicios de Airflow.
@@ -143,6 +143,55 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  # API de la persona 3. Contrato de infraestructura: contracts/infra-api.md
+  api:
+    build:
+      context: .                 # raíz del repo, para copiar también contracts/
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"      # puerto interno de Docker, no el de tu máquina
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Interfaz de la persona 3. Solo habla con la API.
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "${FRONTEND_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   pgdata:

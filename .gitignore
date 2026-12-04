@@ -1,10 +1,10 @@
 # Secretos
 .env
 
-# Datos descargados (se versionan con DVC, no con git)
-data/raw/*
-!data/raw/.gitkeep
+# Datos: data/raw y data/procesado los versiona DVC (ver data/*.dvc).
+# DVC escribe su propio data/.gitignore para que git no suba los archivos.
 *.zip
+*.parcial
 
 # Python
 __pycache__/

@@ -1,0 +1,10 @@
+# Dependencias de la API. La persona 3 agrega aquí las suyas (LangChain, etc.)
+# y luego reconstruye con: docker compose up -d --build api
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+psycopg[binary]>=3.2
+requests>=2.32
+python-dotenv>=1.0
+pandas>=2.2
+# Misma versión que el servidor de MLflow (mlflow/Dockerfile), para cargar los modelos.
+mlflow==3.17.2

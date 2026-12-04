@@ -8,6 +8,31 @@ solo por pull request aprobado por las otras dos personas del equipo.
 | 1. Tabla de precios | Datos → Modelado | [`db/init/01_schema.sql`](../db/init/01_schema.sql) |
 | 2. JSON del pronóstico | Modelado → API | pendiente (persona 3) |
 | 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
+| Infraestructura de la API e interfaz | Infraestructura → API | [`infra-api.md`](infra-api.md) |
+
+## Datos para entrenar (persona 2)
+
+Entrena con los archivos de `data/procesado/` (los genera `python -m ingest.exportar`
+y los versiona DVC), no consultando Postgres directo. Así lo que se entrena es
+exactamente lo que queda versionado.
+
+| Archivo | Contenido |
+|---|---|
+| `precios.csv` | `producto_id, fecha, precio` de todas las series |
+| `productos.csv` | catálogo; `activo = True` son las que se pronostican |
+| `clima_region.csv` | clima mensual promedio por región |
+| `clima_zona.csv` | clima mensual por zona |
+| `eventos_mes.csv` | un evento por fila y mes afectado (variable 0/1) |
+| `manifiesto.json` | filas, rango de fechas y `version` de los datos |
+
+En cada run de MLflow registra la versión de los datos:
+
+```python
+from ingest.exportar import version_datos
+mlflow.log_param("datos_version", version_datos())
+```
+
+El DAG de Airflow corre `modelado/entrenar.py` justo después de exportar.
 
 ## Variables externas (para el modelado)
 

@@ -1,0 +1,5 @@
+# Dependencias de la interfaz. La persona 3 agrega aquí las suyas (plotly, etc.)
+# y luego reconstruye con: docker compose up -d --build frontend
+streamlit==1.68.0
+requests>=2.32
+pandas>=2.2
