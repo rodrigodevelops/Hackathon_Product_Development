@@ -170,9 +170,11 @@ dvc remote modify origin --local password <tu-token>
 dvc pull
 ```
 
+Sirve el token de **cualquier** cuenta de DagsHub: para leer no hace falta ser
+colaborador del repositorio. Para **subir** datos (`dvc push`) sí.
+
 El `--local` guarda el token en `.dvc/config.local`, que nunca se sube a Git.
-En `.dvc/config` solo queda la dirección del remoto. Para **subir** datos
-(`dvc push`) además hay que ser colaborador del repositorio en DagsHub.
+En `.dvc/config` solo queda la dirección del remoto.
 
 **Para publicar una versión nueva** (después de que corre el DAG o de una carga a mano):
 
