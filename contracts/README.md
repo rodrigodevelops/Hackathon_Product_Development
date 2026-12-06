@@ -5,12 +5,12 @@ Acuerdos de cómo pasa la información entre las capas del proyecto.
 | Contrato | Entre | Dónde está |
 |---|---|---|
 | 1. Tabla de precios | Datos → Modelado | [`db/init/01_schema.sql`](../db/init/01_schema.sql) |
-| 2. JSON del pronóstico | Modelado → API | pendiente (persona 3) |
-| 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
+| 2. JSON de la API | API → Interfaz | [`esquemas.py`](esquemas.py) |
+| 3. Modelo en MLflow | Modelado → API | pendiente...... |
 | Infraestructura de la API e interfaz | Infraestructura → API | [`infra-api.md`](infra-api.md) |
 | Infraestructura del modelado | Infraestructura → Modelado | [`modelado.md`](modelado.md) |
 
-## Datos para entrenar (persona 2)
+## Datos para entrenar (pendiente modelado)
 
 Entrena con los archivos de `data/procesado/` (los genera `python -m ingest.exportar`
 y los versiona DVC), no consultando Postgres directo. Así lo que se entrena es
@@ -59,3 +59,29 @@ La relación sugerida entre productos y regiones está en [`ingest/zonas.yml`](.
 - Si una serie cambia de `id`, sus precios lo siguen (`ON UPDATE CASCADE`).
 - La tabla `cargas` registra de qué archivo salió cada precio (`precios.carga_id`).
 - La vista `v_ultimo_dato` da el último mes con dato real de cada serie.
+
+## Contrato 2: JSON de la API
+
+Los modelos de Pydantic de [`esquemas.py`](esquemas.py) definen lo que
+devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
+
+- Rutas en inglés (`/forecast/{producto}`), campos en español (`precio`, `lim_inf`).
+- Los meses van como texto `AAAA-MM`.
+- El pronóstico empieza el mes siguiente a `ultimo_dato_real`.
+- `modelo` dice qué generó el pronóstico: `precio_alerta-v<versión>` (el
+  champion de MLflow) o `ingenuo` (el último precio, con un intervalo del 90 %
+  medido con la volatilidad de los últimos 10 años).
+
+## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
+
+La API carga `models:/precio_alerta@champion` y llama a `predict()` así:
+
+| | Columnas |
+|---|---|
+| Entrada | `producto_id` (texto), `horizonte` (1, 2, 3...: meses después del último dato real) |
+| Salida | `producto_id`, `fecha` (día 1 del mes), `precio`, `lim_inf`, `lim_sup` |
+
+- Si la salida no trae un producto (por ejemplo, porque el modelo no le gana al
+  ingenuo en esa serie), la API usa el ingenuo para ese producto.
+- La API revisa cada 5 minutos si el alias `champion` cambió de versión y, si
+  cambió, carga la nueva sin reiniciar.
