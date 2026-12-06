@@ -1,8 +1,8 @@
 """API de PrecioAlerta GT.
 
-ESQUELETO DE INFRAESTRUCTURA: la persona 3 reemplaza este archivo con la API real.
-Lo único que debe conservar es el endpoint GET /health, porque docker compose lo
-usa para saber si la API está lista (ver contracts/infra-api.md).
+GET /health lo usa docker compose para saber si la API está lista
+(ver contracts/infra-api.md): no depende del modelo, que puede no existir aún.
+Los demás endpoints están en api/routers/.
 
 Correr en tu máquina, desde la raíz del repositorio:
     uvicorn api.main:app --reload
@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from api.routers import datos
+
 # En tu máquina lee el .env de la raíz del repo. Dentro de Docker no hay .env
 # (lo excluye .dockerignore) y las variables las pone docker-compose.yml.
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -24,8 +26,9 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 app = FastAPI(
     title="PrecioAlerta GT",
     description="Pronóstico de precios de alimentos básicos en Guatemala.",
-    version="0.1.0",
+    version="0.2.0",
 )
+app.include_router(datos.router)
 
 
 def revisar_db() -> str:
