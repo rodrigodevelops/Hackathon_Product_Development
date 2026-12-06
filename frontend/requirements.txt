@@ -3,3 +3,4 @@
 streamlit==1.68.0
 requests>=2.32
 pandas>=2.2
+plotly==7.2.0
