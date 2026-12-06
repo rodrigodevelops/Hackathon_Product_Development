@@ -94,9 +94,9 @@ seleccion = st.dataframe(
     tabla.drop(columns=["id", "Modelo"]),
     hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
     column_config={
-        "Último precio": st.column_config.NumberColumn(format="Q%.2f"),
+        "Último precio": st.column_config.NumberColumn(format="Q%,.2f"),
         "Precio esperado": st.column_config.NumberColumn(
-            format="Q%.2f", help=f"Precio pronosticado para dentro de {meses} meses"),
+            format="Q%,.2f", help=f"Precio pronosticado para dentro de {meses} meses"),
         "vs. mes anterior": st.column_config.NumberColumn(format="percent"),
         "vs. hace un año": st.column_config.NumberColumn(format="percent"),
         "Cambio esperado": st.column_config.NumberColumn(format="percent"),

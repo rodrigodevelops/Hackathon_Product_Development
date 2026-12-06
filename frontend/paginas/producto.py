@@ -97,11 +97,11 @@ with st.expander("Ver los datos"):
         pd.DataFrame(pron["pronostico"]).assign(mes=lambda d: d["mes"].map(mes_largo)).rename(
             columns={"mes": "Mes", "precio": "Precio", "lim_inf": "Mínimo", "lim_sup": "Máximo"}),
         hide_index=True, width="stretch",
-        column_config={c: st.column_config.NumberColumn(format="Q%.2f")
+        column_config={c: st.column_config.NumberColumn(format="Q%,.2f")
                        for c in ["Precio", "Mínimo", "Máximo"]})
     t2.markdown("**Historial**")
     t2.dataframe(
         pd.DataFrame(hist["precios"][::-1]).assign(mes=lambda d: d["mes"].map(mes_largo)).rename(
             columns={"mes": "Mes", "precio": "Precio"}),
         hide_index=True, width="stretch", height=250,
-        column_config={"Precio": st.column_config.NumberColumn(format="Q%.2f")})
+        column_config={"Precio": st.column_config.NumberColumn(format="Q%,.2f")})

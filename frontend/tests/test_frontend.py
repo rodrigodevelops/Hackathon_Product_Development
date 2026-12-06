@@ -41,3 +41,29 @@ def test_marcas_eje_en_espanol():
     assert textos[0] == "jul 2024" and textos[-1] == "oct 2026"
     vals, textos = marcas_eje("1998-01", "2026-10")
     assert textos == ["2000", "2005", "2010", "2015", "2020", "2025"]
+    # Pocos meses (costo del menú): una marca por mes.
+    assert marcas_eje("2026-07", "2026-10")[1] == ["jul 2026", "ago 2026", "sep 2026", "oct 2026"]
+
+
+def test_grafica_escenario_y_menu():
+    from graficas import costo_menu, escenario_vs_normal
+    historial = {"producto": "papa", "unidad": "Quintal", "precios": [{"mes": "2026-07", "precio": 100.0}]}
+    punto = {"mes": "2026-08", "precio": 100.0, "lim_inf": 90.0, "lim_sup": 110.0}
+    impacto = {"base": [punto], "escenario": [{**punto, "precio": 150.0, "lim_inf": 135.0, "lim_sup": 165.0}]}
+    nombres = [t.name for t in escenario_vs_normal(historial, impacto).data if t.showlegend is not False]
+    assert nombres == ["Precio real", "Rango con el escenario", "Con el escenario", "Pronóstico normal"]
+
+    menu = {"ultimo_dato_real": "2026-07", "costo_actual": 500.0,
+            "meses": [{"mes": "2026-08", "costo": 520.0, "lim_inf": 480.0, "lim_sup": 560.0}]}
+    fig = costo_menu(menu)
+    linea = next(t for t in fig.data if t.name == "Costo esperado")
+    assert list(linea.y) == [520.0]
+    assert next(t for t in fig.data if t.name == "Con los últimos precios reales").y == (500.0,)
+
+
+def test_parametros_de_escenario():
+    import cliente
+    assert cliente._parametros(None, None, 2, 1) == {}
+    assert cliente._parametros("bloqueos-2023", None, 2, 3) == {"escenario": "bloqueos-2023", "desde": 3}
+    assert cliente._parametros("personalizado", 0.2, 1, 1) == {
+        "escenario": "personalizado", "desde": 1, "ajuste": 0.2, "duracion": 1}

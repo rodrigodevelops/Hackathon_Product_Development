@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 MES = r"^\d{4}-(0[1-9]|1[0-2])$"
 
@@ -103,3 +103,99 @@ class RespuestaChat(BaseModel):
     herramientas_usadas: list[str]
     cifras_no_verificadas: list[str] = Field(default_factory=list)
     modelo: str
+
+
+# --- Escenarios y menú: /scenarios, /scenario y /menu ---------------------------
+
+class Escenario(BaseModel):
+    id: str = Field(examples=["bloqueos-2023"], description="id del evento o 'personalizado'")
+    nombre: str = Field(examples=["Paro nacional y bloqueos de carreteras"])
+    tipo: str = Field(description="clima | social | sanitario | economico | personalizado")
+    descripcion: str | None = None
+    inicio: str | None = Field(default=None, pattern=MES, description="Primer mes del evento")
+    fin: str | None = Field(default=None, pattern=MES, description="Último mes del evento")
+    meses_afectados: int = Field(description="Meses en que el escenario cambia el pronóstico")
+
+
+class ParametrosEscenario(BaseModel):
+    """Qué escenario aplicar. Un evento repite el desvío que tuvo cada producto en
+    ese evento; 'personalizado' aplica el mismo ajuste a todos."""
+    escenario: str | None = Field(default=None, examples=["bloqueos-2023"],
+                                  description="id de /scenarios o 'personalizado'")
+    ajuste: float | None = Field(default=None, ge=-0.9, le=3.0,
+                                 description="Solo 'personalizado': 0.20 = 20 % más caro")
+    duracion: int = Field(default=2, ge=1, le=6,
+                          description="Solo 'personalizado': meses que dura el ajuste")
+    desde: int = Field(default=1, ge=1, le=6,
+                       description="Mes del pronóstico en que empieza (1 = el primero)")
+
+    @model_validator(mode="after")
+    def _ajuste_si_personalizado(self):
+        if self.escenario == "personalizado" and self.ajuste is None:
+            raise ValueError("El escenario 'personalizado' necesita 'ajuste'")
+        if self.desde > getattr(self, "meses", 6):
+            raise ValueError("'desde' no puede ser mayor que 'meses'")
+        return self
+
+
+class SolicitudEscenario(ParametrosEscenario):
+    escenario: str = Field(examples=["bloqueos-2023"], description="id de /scenarios o 'personalizado'")
+    productos: list[str] | None = Field(default=None, max_length=30,
+                                        description="Vacío = todos los productos")
+    meses: int = Field(default=6, ge=1, le=6)
+
+
+class ImpactoProducto(BaseModel):
+    producto: str
+    nombre: str
+    unidad: str
+    modelo: str
+    con_datos: bool = Field(description="False si no hay precios del producto en el evento: "
+                                        "el escenario no lo cambia")
+    impacto: list[float] = Field(description="Cambio frente al pronóstico normal, mes a mes "
+                                             "(0.2 = 20 % más caro)")
+    base: list[PuntoPronostico] = Field(description="Pronóstico normal")
+    escenario: list[PuntoPronostico] = Field(description="Pronóstico con el escenario")
+    mes_mayor_impacto: str | None = Field(default=None, pattern=MES)
+    cambio_maximo: float = Field(description="El impacto de mayor tamaño, con su signo")
+
+
+class ResultadoEscenario(BaseModel):
+    escenario: Escenario
+    metodo: str = Field(description="Cómo se calculó, en lenguaje sencillo")
+    productos: list[ImpactoProducto]
+
+
+class ItemMenu(BaseModel):
+    producto: str = Field(examples=["frijol-negro"])
+    cantidad: float = Field(gt=0, le=100_000, description="En la unidad del producto (quintal, caja...)")
+
+
+class SolicitudMenu(ParametrosEscenario):
+    items: list[ItemMenu] = Field(min_length=1, max_length=30)
+    meses: int = Field(default=3, ge=1, le=6)
+
+
+class CostoMes(BaseModel):
+    mes: str = Field(pattern=MES)
+    costo: float
+    lim_inf: float = Field(description="Si todo sale al mínimo del rango")
+    lim_sup: float = Field(description="Si todo sale al máximo del rango")
+
+
+class LineaMenu(BaseModel):
+    producto: str
+    nombre: str
+    unidad: str
+    cantidad: float
+    precio_actual: float = Field(description="Último precio real")
+    costo_actual: float
+    costos: list[CostoMes]
+
+
+class CostoMenu(BaseModel):
+    ultimo_dato_real: str = Field(pattern=MES)
+    costo_actual: float = Field(description="Con los últimos precios reales")
+    meses: list[CostoMes] = Field(description="Costo total esperado por mes")
+    lineas: list[LineaMenu]
+    escenario: Escenario | None = None
