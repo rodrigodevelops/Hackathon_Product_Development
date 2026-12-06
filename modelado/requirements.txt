@@ -1,0 +1,9 @@
+# Librerías del modelado para tu entorno local (ver contracts/modelado.md).
+# Lo que use modelado/entrenar.py también va en airflow/requirements.txt.
+pandas==3.1.2
+pyyaml==6.0.4
+requests==2.34.2
+
+# Solo para los notebooks de exploración (no van en Airflow).
+jupyter==1.1.1
+matplotlib==3.11.2
