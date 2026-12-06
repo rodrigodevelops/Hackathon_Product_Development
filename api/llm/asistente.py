@@ -153,10 +153,11 @@ def _con_aviso(sistema: SystemMessage, faltan: list[str]) -> SystemMessage:
 
 
 # Párrafos en que el LLM habla de la revisión interna en vez de responder al usuario.
+# Solo frases que no aparecen en una respuesta normal: "la cifra de Q200 no es
+# correcta" es justo como el asistente corrige al usuario, y no debe borrarse.
 _META = re.compile(
     r"revisi[oó]n autom[aá]tica|rehago la respuesta|reescrib[oe] la respuesta|vuelvo a escribir la respuesta"
-    r"|(esa|esta|la) cifra de \S+ no es|las dem[aá]s cifras s[ií] (vienen|salen)|no salen de las herramientas"
-    r"|aviso para este intento", re.I)
+    r"|las dem[aá]s cifras s[ií] (vienen|salen)|no salen de las herramientas|aviso para este intento", re.I)
 
 
 def sin_meta(texto: str) -> str:

@@ -184,6 +184,10 @@ def test_sin_meta_quita_los_parrafos_sobre_la_revision():
     assert asistente.sin_meta(texto) == "El arroz se mantiene en Q450.00 el quintal."
     normal = "El arroz cuesta Q450.00.\n\nEl pronóstico es una estimación."
     assert asistente.sin_meta(normal) == normal
+    # La corrección de una trampa no se borra aunque diga "la cifra de ... no es".
+    trampa = ("La cifra de Q200 no es correcta: el arroz costó Q450.00 en julio de 2026.\n\n"
+              "El pronóstico se mantiene en Q450.00.")
+    assert asistente.sin_meta(trampa) == trampa
     solo_meta = "Rehago la respuesta completa."
     assert asistente.sin_meta(solo_meta) == solo_meta     # mejor marcarla que dejarla vacía
 
