@@ -4,8 +4,9 @@ Pronostica los precios de los alimentos básicos en Guatemala a partir de los
 [datos abiertos del MAGA](https://precios.maga.gob.gt/otros/datos-abiertos/) y
 explica en lenguaje sencillo qué comprar y cuándo.
 
-> Estado: infraestructura completa. El modelado (`modelado/`) y la API e interfaz
-> reales están en desarrollo; por ahora la API y la interfaz son esqueletos.
+> Estado: infraestructura, API e interfaz completas. El modelado (`modelado/`)
+> está en desarrollo: mientras no haya un modelo registrado en MLflow, la API
+> pronostica con un modelo ingenuo (repite el último precio).
 
 ## Inicio rápido
 
@@ -66,7 +67,7 @@ levantar tu instalación con `docker compose up -d` en tu carpeta de siempre.
 Cada capa tiene una guía con lo que necesita saber de la infraestructura:
 
 - **Modelado (persona 2):** [`contracts/modelado.md`](contracts/modelado.md)
-- **API e interfaz (persona 3):** [`contracts/infra-api.md`](contracts/infra-api.md)
+- **API e interfaz:** [`contracts/infra-api.md`](contracts/infra-api.md)
 - **Contratos de datos entre capas:** [`contracts/README.md`](contracts/README.md)
 
 Cómo trabajamos:
@@ -76,9 +77,10 @@ Cómo trabajamos:
 - **Cada máquina entrena su propio modelo:** cada integrante tiene su propio
   MLflow local, así que un modelo registrado en una máquina no aparece en las
   demás. El DAG entrena en cada una con los mismos datos versionados.
-- **Antes de subir tus cambios:** `python -m pytest ingest scripts` y, si
-  tocaste algo de Docker, `docker compose up -d --build` y
-  `python scripts/verificar.py`.
+- **Antes de subir tus cambios:** `python -m pytest api frontend ingest scripts`
+  y, si tocaste algo de Docker, `docker compose up -d --build` y
+  `python scripts/verificar.py`. GitHub corre las mismas pruebas y busca
+  secretos en cada PR.
 
 ## Cargar los datos a mano
 
@@ -389,8 +391,8 @@ precio-alerta-gt/
 │   ├── validar.py       #   revisa que los datos estén listos para entrenar
 │   ├── exportar.py      #   foto de los datos limpios a data/procesado/
 │   └── tests/           #   pruebas con pytest
-├── api/                 # API en FastAPI (persona 3)
-├── frontend/            # interfaz en Streamlit (persona 3)
+├── api/                 # API en FastAPI (ver "API e interfaz")
+├── frontend/            # interfaz en Streamlit
 ├── mlflow/Dockerfile    # servidor de MLflow con driver de Postgres
 ├── airflow/
 │   ├── Dockerfile       #   Airflow 3.3.2 con las dependencias de ingest/
