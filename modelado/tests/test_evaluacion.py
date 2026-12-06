@@ -101,7 +101,7 @@ class Perfecto:
     def pronosticar(self, datos, horizonte):
         mes = datos["fecha"].max() + pd.DateOffset(months=horizonte)
         p = [self.completo.loc[(pid, mes)] for pid in datos["producto_id"].unique()]
-        return pd.DataFrame({"producto_id": datos["producto_id"].unique(), "precio": p,
+        return pd.DataFrame({"producto_id": datos["producto_id"].unique(), "fecha": mes, "precio": p,
                              "lim_inf": np.array(p) * 0.9, "lim_sup": np.array(p) * 1.1})
 
 
@@ -144,7 +144,9 @@ class Aleatorio:
     def pronosticar(self, datos, horizonte):
         ult = datos.dropna(subset=["precio"]).groupby("producto_id").tail(1)
         p = ult["precio"].to_numpy() * (1 + self.rng.normal(0, 0.05, len(ult)))
-        return pd.DataFrame({"producto_id": ult["producto_id"], "precio": p, "lim_inf": p * 0.9, "lim_sup": p * 1.1})
+        mes = datos["fecha"].max() + pd.DateOffset(months=horizonte)
+        return pd.DataFrame({"producto_id": ult["producto_id"], "fecha": mes, "precio": p,
+                             "lim_inf": p * 0.9, "lim_sup": p * 1.1})
 
 
 def test_misma_semilla_mismo_resultado():
@@ -173,6 +175,27 @@ def test_pronostico_invalido_se_rechaza():
 
     with pytest.raises(ValueError, match="inválidos"):
         E.evaluar_backtesting(Malo(), dataset({"a": ondulada(100)}))
+
+
+def test_pronostico_sin_mes_o_con_otro_mes_se_rechaza():
+    class SinMes(Aleatorio):
+        nombre = "sin_mes"
+
+        def pronosticar(self, datos, horizonte):
+            return super().pronosticar(datos, horizonte).drop(columns="fecha")
+
+    class OtroMes(Aleatorio):
+        nombre = "otro_mes"
+
+        def pronosticar(self, datos, horizonte):
+            p = super().pronosticar(datos, horizonte)
+            p["fecha"] = datos["fecha"].max()
+            return p
+
+    with pytest.raises(ValueError, match="no devolvió"):
+        E.evaluar_backtesting(SinMes(), dataset({"a": ondulada(100)}))
+    with pytest.raises(ValueError, match="mes distinto"):
+        E.evaluar_backtesting(OtroMes(), dataset({"a": ondulada(100)}))
 
 
 def test_guardar_resultados(tmp_path):
