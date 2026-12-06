@@ -4,8 +4,9 @@ Pronostica los precios de los alimentos básicos en Guatemala a partir de los
 [datos abiertos del MAGA](https://precios.maga.gob.gt/otros/datos-abiertos/) y
 explica en lenguaje sencillo qué comprar y cuándo.
 
-> Estado: infraestructura completa. El modelado (`modelado/`) y la API e interfaz
-> reales están en desarrollo; por ahora la API y la interfaz son esqueletos.
+> Estado: infraestructura, API e interfaz completas. El modelado (`modelado/`)
+> está en desarrollo: mientras no haya un modelo registrado en MLflow, la API
+> pronostica con un modelo ingenuo (repite el último precio).
 
 ## Inicio rápido
 
@@ -66,7 +67,7 @@ levantar tu instalación con `docker compose up -d` en tu carpeta de siempre.
 Cada capa tiene una guía con lo que necesita saber de la infraestructura:
 
 - **Modelado (persona 2):** [`contracts/modelado.md`](contracts/modelado.md)
-- **API e interfaz (persona 3):** [`contracts/infra-api.md`](contracts/infra-api.md)
+- **API e interfaz:** [`contracts/infra-api.md`](contracts/infra-api.md)
 - **Contratos de datos entre capas:** [`contracts/README.md`](contracts/README.md)
 
 Cómo trabajamos:
@@ -76,9 +77,10 @@ Cómo trabajamos:
 - **Cada máquina entrena su propio modelo:** cada integrante tiene su propio
   MLflow local, así que un modelo registrado en una máquina no aparece en las
   demás. El DAG entrena en cada una con los mismos datos versionados.
-- **Antes de subir tus cambios:** `python -m pytest ingest scripts` y, si
-  tocaste algo de Docker, `docker compose up -d --build` y
-  `python scripts/verificar.py`.
+- **Antes de subir tus cambios:** `python -m pytest api frontend ingest scripts`
+  y, si tocaste algo de Docker, `docker compose up -d --build` y
+  `python scripts/verificar.py`. GitHub corre las mismas pruebas y busca
+  secretos en cada PR.
 
 ## Cargar los datos a mano
 
@@ -260,6 +262,103 @@ Reglas para el equipo:
 - Si agregas un servicio que llame a MLflow con otro nombre de host, súmalo a
   `--allowed-hosts` en el compose; si no, MLflow responde 403.
 
+## API e interfaz
+
+La API ([`api/`](api/), FastAPI) lee los precios de Postgres, pronostica con el
+modelo de MLflow y llama al LLM. La interfaz ([`frontend/`](frontend/), Streamlit)
+solo habla con la API. Todos los endpoints se pueden probar desde
+<http://localhost:8000/docs> (**Try it out**).
+
+### Qué hay en la interfaz
+
+| Página | Para qué sirve |
+|---|---|
+| **Inicio** | Alertas de alza y tabla de todos los productos con su precio esperado. |
+| **Producto** | Historial, pronóstico con su rango y botón **Simplificar explicación** (LLM). |
+| **Mi menú** | Lista de compras editable y su costo hoy y en los próximos meses, con escenario opcional. |
+| **¿Y si...?** | Cómo cambiaría el pronóstico si se repitiera un evento pasado (bloqueos, tormentas, COVID) o si los precios subieran o bajaran. |
+| **Pregúntale** | Chat en lenguaje natural sobre precios, pronósticos y escenarios. |
+| **Actualizar datos** (menú lateral) | Lanza la ingesta en Airflow, muestra el avance de cada tarea y permite cancelarla. |
+
+### Endpoints
+
+Rutas en inglés y campos en español; los meses van como `AAAA-MM`. El JSON de
+cada respuesta está en [`contracts/esquemas.py`](contracts/esquemas.py) y se
+describe en el contrato 2 de [`contracts/README.md`](contracts/README.md).
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /health` | Estado de la API, Postgres y MLflow (200 o 503). |
+| `GET /products` | Productos que se pronostican y su último mes con dato real. |
+| `GET /prices/{producto}?desde=AAAA-MM` | Historial mensual de precios. |
+| `GET /forecast/{producto}?meses=1..6` | Pronóstico con su rango probable. |
+| `GET /alerts?umbral=0.10&meses=3` | Productos con alza esperada mayor o igual al umbral. |
+| `POST /explain` | Explicación del pronóstico en lenguaje sencillo y recomendación (comprar ahora, esperar o indiferente). |
+| `POST /chat` | Respuesta del asistente a una conversación. |
+| `GET /scenarios` | Eventos pasados que se pueden simular. |
+| `POST /scenario` | Pronóstico normal y con el escenario, por producto. |
+| `POST /menu` | Costo de una lista de compras por mes, con escenario opcional. |
+| `POST /ingest` | Lanza la ingesta (DAG `actualizar_datos`); responde enseguida. |
+| `GET /ingest/{ejecucion}` | Avance de una ingesta y de cada tarea. |
+| `POST /ingest/{ejecucion}/cancel` | Cancela una ingesta en cola o en curso. |
+
+### Variables de entorno de la API
+
+Además de las de Postgres y MLflow (ver [`contracts/infra-api.md`](contracts/infra-api.md)).
+Todas son opcionales: sin ellas la API arranca igual.
+
+| Variable | Para qué | Si está vacía |
+|---|---|---|
+| `OPENROUTER_API_KEY` | Clave de [OpenRouter](https://openrouter.ai/) para el LLM. | `/explain` responde con una plantilla y `/chat` con 503. |
+| `OPENROUTER_MODEL` | Modelo de lenguaje. | `anthropic/claude-haiku-5.5`. |
+| `AIRFLOW_URL` | Dirección de Airflow para `POST /ingest`. | `http://localhost:8080` en tu máquina; dentro de Docker la pone el compose. |
+| `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | Credenciales con que la API pide el token de Airflow. | Usa el modo sin inicio de sesión que trae el compose. |
+| `INGEST_TOKEN` | Clave para lanzar o cancelar la ingesta. | Cualquiera puede hacerlo (bien en tu máquina y en la demo). En un servidor público, ponle una clave larga. |
+
+### Cómo funciona
+
+- **Pronóstico:** usa el modelo `models:/precio_alerta@champion` de MLflow y
+  revisa cada 5 minutos si cambió, así que un modelo nuevo se toma sin reiniciar.
+  Si no hay champion, usa un modelo ingenuo: repite el último precio, con un
+  rango del 90 % medido con cuánto se movió el precio en los últimos 10 años.
+  El campo `modelo` de cada respuesta dice cuál se usó.
+- **Asistente:** el LLM consulta los datos con herramientas que usan la misma
+  lógica que los endpoints, y hace las cuentas con una calculadora. Toda cifra
+  de la respuesta se compara con los datos: si no sale de ellos, se le pide
+  corregir y, si insiste, se marca como no verificada. La recomendación de
+  `/explain` sale de reglas (±5 %), no del LLM. Solo usa proveedores que no
+  guardan los datos.
+- **Escenarios:** para cada producto se mide cuánto se apartó su precio de lo
+  normal para esa época del año durante el evento, y ese desvío se aplica al
+  pronóstico. Muestra qué pasaría si se repitiera, no una predicción. Los
+  eventos salen de [`ingest/eventos.yml`](ingest/eventos.yml) y los carga el DAG.
+- **Ingesta:** `POST /ingest` lanza el DAG de Airflow con un token que pide a
+  `/auth/token`. Si ya hay una ejecución activa, devuelve esa en vez de lanzar
+  otra.
+
+### Correr la API y la interfaz en tu máquina
+
+Más rápido para programar: Postgres, MLflow y Airflow en Docker, la API y la
+interfaz en tu máquina (leen el `.env`).
+
+```powershell
+docker compose up -d db mlflow airflow-apiserver airflow-scheduler airflow-dag-processor
+pip install -r api/requirements.txt -r frontend/requirements.txt
+uvicorn api.main:app --reload           # http://localhost:8000/docs
+streamlit run frontend/app.py           # en otra terminal: http://localhost:8501
+python -m pytest api frontend           # pruebas, sin base ni LLM reales
+```
+
+### Problemas comunes de la API
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| "Pregúntale" dice "El chat necesita OPENROUTER_API_KEY en el .env" | Falta la clave del LLM | Ponerla en `.env` y recrear la API: `docker compose up -d api` |
+| "¿Y si...?" solo ofrece el escenario personalizado | La tabla `eventos` está vacía | Correr el DAG `actualizar_datos` (o `python -m ingest.cargar_eventos`) |
+| "Actualizar datos" dice que no se pudo conectar con Airflow | Airflow está apagado o arrancando | `docker compose up -d` y esperar a que `airflow-apiserver` esté *healthy* |
+| La ingesta termina como fallida en `exportar_datos` (Linux o WSL) | Airflow corre con el usuario 50000 y no puede escribir en `data/` | Correr Airflow con tu usuario; los precios, eventos y clima sí se cargan |
+| El primer pronóstico tarda unos segundos | La API carga el modelo de MLflow | Normal; las siguientes consultas son rápidas |
+
 ## Problemas comunes
 
 | Síntoma | Causa | Solución |
@@ -292,8 +391,8 @@ precio-alerta-gt/
 │   ├── validar.py       #   revisa que los datos estén listos para entrenar
 │   ├── exportar.py      #   foto de los datos limpios a data/procesado/
 │   └── tests/           #   pruebas con pytest
-├── api/                 # API en FastAPI (persona 3)
-├── frontend/            # interfaz en Streamlit (persona 3)
+├── api/                 # API en FastAPI (ver "API e interfaz")
+├── frontend/            # interfaz en Streamlit
 ├── mlflow/Dockerfile    # servidor de MLflow con driver de Postgres
 ├── airflow/
 │   ├── Dockerfile       #   Airflow 3.3.2 con las dependencias de ingest/
