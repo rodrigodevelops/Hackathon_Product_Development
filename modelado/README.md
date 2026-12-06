@@ -5,11 +5,13 @@
 | `notebooks/01_exploracion_datos.ipynb` | Dónde están los datos, columnas y tipos |
 | `notebooks/02_seleccion_productos.ipynb` | Una serie por producto, calidad y prioridad de productos |
 | `notebooks/03_preparacion_serie.ipynb` | Revisión paso a paso de la preparación de la serie |
+| `notebooks/04_esquema_evaluacion.ipynb` | Periodos, backtesting, métricas y líneas base |
 | `seleccion_productos.csv` | Productos con prioridad y su evidencia |
 | `features.py` | `construir_dataset()`: la tabla para el modelo |
+| `evaluacion.py` | `evaluar_backtesting()`: la forma común de medir todos los modelos |
 | `regiones_productos.yml` | Región productora de cada producto, para la lluvia (propuesta a validar) |
 | `diccionario_variables.md` | Nombre, descripción, fuente y rezago de cada columna del dataset |
-| `tests/` | Pruebas de `features.py` (`python -m pytest modelado`) |
+| `tests/` | Pruebas de `features.py` y `evaluacion.py` (`python -m pytest modelado`) |
 
 ## Construir el dataset
 
@@ -75,3 +77,36 @@ git push
 7. Lluvia: anomalía contra el promedio del mismo mes en los años anteriores, por región, con rezago de 1 a 3
    meses. RONI, tipo de cambio y petróleo no existen en el repositorio.
 8. Eventos: una columna 0/1 por tipo. En el pronóstico normal valen 0.
+
+## Evaluación
+
+Todos los modelos se miden igual, con `modelado/evaluacion.py`:
+
+```
+python -m modelado.evaluacion      # corre las líneas base (ingenuo e ingenuo estacional)
+```
+
+```python
+from modelado import evaluacion as E
+
+res = E.evaluar_backtesting(modelo, dataset, horizontes=[1, 2, 3])
+carpeta = E.guardar_resultados(res)        # data/modelo/evaluacion/<modelo>/
+E.registrar_en_mlflow(res, carpeta)        # dentro de un run de MLflow
+```
+
+El modelo necesita `nombre`, `entrenar(datos)` y `pronosticar(datos, horizonte)`, que devuelve `producto_id`,
+`precio`, `lim_inf` y `lim_sup` en quetzales (intervalo al 80 %). Si tiene un atributo `semilla`, el
+backtesting lo fija.
+
+| Regla | Valor |
+|---|---|
+| Validación final | Últimos 3 meses. Solo con el ganador: `evaluar_validacion_final(..., confirmar=True)` |
+| Prueba | Los 36 meses anteriores (24 si al entrenamiento inicial le quedan menos de 60) |
+| Backtesting | Origen móvil, ventana expansiva, horizontes 1 a 3 sobre los mismos meses |
+| Fuga | El modelo solo ve filas hasta el origen; un mes interpolado o corregido queda vacío hasta que existe el dato que usa |
+| Métricas | MAPE (principal), MAE, cobertura al 80 %, ancho del intervalo, sesgo y mejora sobre el ingenuo, en quetzales y solo con precios reales |
+| Reporte | Global, por horizonte, por producto y por producto y horizonte |
+| Semilla | 42, antes de cada entrenamiento |
+
+Líneas base con los 20 productos (prueba 2023-05 a 2026-04): ingenuo MAPE 23.2 % (16.3 % a 1 mes) y
+cobertura 73 %; ingenuo estacional 28.4 %.
