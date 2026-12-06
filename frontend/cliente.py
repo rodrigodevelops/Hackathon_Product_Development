@@ -86,7 +86,7 @@ def explicar(producto: str, meses: int) -> dict:
 
 
 def chat(mensajes: list[dict]) -> dict:
-    """Sin caché: cada pregunta es nueva. mensajes: [{'rol', 'contenido'}, ...]."""
+    """Sin caché: cada pregunta es nueva. mensajes: [{'rol', 'contenido', 'cifras_no_verificadas'}, ...]."""
     return _post("/chat", {"mensajes": mensajes[-20:]}, timeout=120)
 
 

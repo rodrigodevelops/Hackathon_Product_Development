@@ -91,6 +91,10 @@ class Explicacion(BaseModel):
 class MensajeChat(BaseModel):
     rol: Literal["usuario", "asistente"]
     contenido: str = Field(min_length=1, max_length=2000)
+    cifras_no_verificadas: list[str] = Field(
+        default_factory=list,
+        description="Solo en mensajes del asistente: las cifras que se marcaron al responder. "
+                    "Las demás cifras de esa respuesta se aceptan en los turnos siguientes.")
 
 
 class SolicitudChat(BaseModel):

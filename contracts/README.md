@@ -79,6 +79,10 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
   la `respuesta`, las `herramientas_usadas` y las `cifras_no_verificadas` (cifras
   de la respuesta que no salen de los datos; normalmente vacío). Sin
   `OPENROUTER_API_KEY` responde 503.
+- En el historial, cada mensaje del asistente puede llevar sus
+  `cifras_no_verificadas` (las que se marcaron al responder). Las demás cifras de
+  esa respuesta se aceptan en los turnos siguientes; las marcadas, no. Si no se
+  envían, la API no sabe cuáles se marcaron y acepta todas las de ese mensaje.
 - `GET /scenarios` lista los eventos de la tabla `eventos` que se pueden simular.
   Además existe el escenario `personalizado`, con un `ajuste` (0.20 = 20 % más
   caro) que dura `duracion` meses.
