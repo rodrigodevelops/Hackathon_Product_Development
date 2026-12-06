@@ -19,28 +19,42 @@ ICONOS = {"pendiente": ":material/radio_button_unchecked:", "en_curso": ":materi
           "omitida": ":material/remove_circle_outline:", "reintentando": ":material/replay:"}
 
 
-@st.fragment(run_every=5)
-def avance_ingesta() -> None:
-    """Avance de la última ingesta; se actualiza solo cada 5 segundos mientras corre."""
-    ejecucion = st.session_state.get("ingesta")
-    if not ejecucion:
-        return
-    try:
-        d = cliente.estado_ingesta(ejecucion)
-    except cliente.ErrorAPI as e:
-        st.caption(f":material/error: {e}")
-        return
+TERMINADA = ("exitosa", "fallida")
+
+
+def mostrar_ingesta(d: dict, aviso: str | None = None) -> None:
     for t in d["tareas"]:
         st.caption(f"{ICONOS[t['estado']]} {TAREAS.get(t['tarea'], t['tarea'])}")
+    if aviso:
+        st.caption(f":material/wifi_off: {aviso}")
     if d["estado"] == "exitosa":
         st.success("Datos actualizados.", icon=":material/check_circle:")
-        if st.session_state.get("ingesta_limpia") != ejecucion:
-            st.cache_data.clear()   # que las páginas muestren los datos nuevos
-            st.session_state.ingesta_limpia = ejecucion
     elif d["estado"] == "fallida":
         st.error("La actualización falló. Revisa el detalle en Airflow.", icon=":material/error:")
     else:
         st.caption("En curso..." if d["estado"] == "en_curso" else "En cola...")
+
+
+@st.fragment(run_every=5)
+def seguir_ingesta() -> None:
+    """Consulta el avance cada 5 segundos mientras la ingesta corre. Al terminar
+    recarga la app: deja de consultar y las páginas leen los datos nuevos."""
+    try:
+        d = cliente.estado_ingesta(st.session_state.ingesta)
+    except cliente.ErrorAPI:
+        # Un error pasajero (Airflow ocupado) no es una falla: se mantiene lo último que se supo.
+        ultimo = st.session_state.get("ingesta_estado")
+        if ultimo:
+            mostrar_ingesta(ultimo, "Reintentando la conexión con Airflow...")
+        else:
+            st.caption(":material/wifi_off: Reintentando la conexión con Airflow...")
+        return
+    st.session_state.ingesta_estado = d
+    if d["estado"] in TERMINADA:
+        if d["estado"] == "exitosa":
+            st.cache_data.clear()
+        st.rerun()
+    mostrar_ingesta(d)
 
 
 st.set_page_config(page_title="PrecioAlerta GT", page_icon="🌽", layout="wide")
@@ -73,11 +87,16 @@ with st.sidebar:
             try:
                 ingesta = cliente.ingestar()
                 st.session_state.ingesta = ingesta["ejecucion"]
+                st.session_state.ingesta_estado = ingesta
                 if ingesta["ya_en_curso"]:
                     st.info("Ya había una actualización en curso; se muestra su avance.",
                             icon=":material/info:")
             except cliente.ErrorAPI as e:
                 st.error(str(e), icon=":material/error:")
-        avance_ingesta()
+        estado = st.session_state.get("ingesta_estado")
+        if estado and estado["estado"] in TERMINADA:
+            mostrar_ingesta(estado)          # ya terminó: no se vuelve a consultar
+        elif st.session_state.get("ingesta"):
+            seguir_ingesta()
 
 paginas.run()

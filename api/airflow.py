@@ -10,6 +10,7 @@ como `Authorization: Bearer`. Si vence (401), pide otro una vez.
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -17,7 +18,8 @@ import requests
 from contracts.esquemas import Ingesta, TareaIngesta
 
 DAG = "actualizar_datos"
-TIMEOUT_S = 10
+TIMEOUT_S = 20   # Airflow tarda más en responder mientras corre las tareas
+CACHE_TAREAS_S = 600   # el orden de las tareas del DAG casi nunca cambia
 
 _ESTADO_EJECUCION = {"queued": "en_cola", "running": "en_curso", "success": "exitosa", "failed": "fallida"}
 _ESTADO_TAREA = {"running": "en_curso", "success": "exitosa", "failed": "fallida",
@@ -41,6 +43,7 @@ class ClienteAirflow:
         self.clave = clave if clave is not None else os.getenv("AIRFLOW_PASSWORD") or None
         self.sesion = sesion or requests.Session()
         self._token: str | None = None
+        self._orden: tuple[float, list[str]] | None = None
 
     # --- autenticación y llamadas ---------------------------------------------
 
@@ -84,7 +87,10 @@ class ClienteAirflow:
     # --- ingesta -----------------------------------------------------------------
 
     def _orden_tareas(self) -> list[str]:
-        """Tareas en el orden del DAG (de la primera a la última)."""
+        """Tareas en el orden del DAG (de la primera a la última). Se guarda 10 minutos:
+        así cada consulta del avance hace dos llamadas a Airflow y no tres."""
+        if self._orden and time.monotonic() - self._orden[0] < CACHE_TAREAS_S:
+            return self._orden[1]
         r = self._llamar("GET", f"/dags/{DAG}/tasks")
         if r.status_code == 404:
             raise AirflowNoDisponible(f"Airflow no tiene el DAG '{DAG}'.")
@@ -96,6 +102,7 @@ class ClienteAirflow:
             if t not in orden:
                 orden.append(t)
                 pendientes.extend(sorted(tareas[t]))
+        self._orden = (time.monotonic(), orden)
         return orden
 
     def _a_ingesta(self, ejecucion: dict, ya_en_curso: bool = False) -> Ingesta:

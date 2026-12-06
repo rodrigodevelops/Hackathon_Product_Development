@@ -107,6 +107,8 @@ def test_ingest_dispara_y_consulta(con_airflow):
     falso.ejecuciones[d["ejecucion"]]["state"] = "running"
     r = c.get(f"/ingest/{d['ejecucion']}")
     assert r.status_code == 200 and r.json()["estado"] == "en_curso"
+    # El orden de las tareas se pidió una sola vez: las consultas del avance no lo repiten.
+    assert falso.llamadas.count(("GET", "/api/v2/dags/actualizar_datos/tasks")) == 1
 
 
 def test_ingest_no_lanza_otra_si_hay_una_activa(con_airflow):

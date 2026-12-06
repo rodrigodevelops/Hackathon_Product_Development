@@ -43,6 +43,8 @@ esqueleto que funciona: reemplaza el contenido, no la estructura.
 | `MLFLOW_TRACKING_URI` | `http://mlflow:5000` | Cargar `models:/precio_alerta@champion` |
 | `OPENROUTER_API_KEY` | del `.env` | LLM |
 | `OPENROUTER_MODEL` | del `.env` | Modelo de lenguaje por defecto |
+| `AIRFLOW_URL` | `http://airflow-apiserver:8080` | `POST /ingest` dispara el DAG `actualizar_datos` |
+| `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | del `.env` (vacíos por defecto) | Pedir el token de Airflow; vacíos = modo sin inicio de sesión |
 
 La interfaz recibe solo `API_URL=http://api:8000`.
 
