@@ -30,6 +30,12 @@ La lista está en `MODELOS`, dentro de [`correr.py`](correr.py), y se puede
 cambiar con `--modelos`. Cualquier modelo de OpenRouter que acepte herramientas
 sirve.
 
+Todos se evalúan con el razonamiento oculto desactivado, igual que la
+aplicación. Algunos modelos no lo permiten (OpenRouter responde "Reasoning is
+mandatory"): esos se listan en `RAZONAMIENTO_MINIMO` y se evalúan con el mínimo
+que aceptan (`effort: minimal`). El valor usado queda en el parámetro
+`razonamiento` de cada run de MLflow.
+
 | Modelo | Papel |
 |---|---|
 | `anthropic/claude-haiku-5.5` | Compite (es el valor por defecto actual) |
@@ -115,7 +121,18 @@ python evaluacion_llm/correr.py --revelar <ejecucion>
 ```
 
 Cada ejecución tiene un nombre con la fecha y la hora (por ejemplo
-`20261206_150000`) que el script muestra al terminar. Otras opciones: `--casos`,
+`20261206_150000`) que el script muestra al terminar.
+
+Si un modelo falló por un problema de configuración, se puede repetir solo ese
+modelo dentro de la misma ejecución, antes de calificar:
+
+```powershell
+python evaluacion_llm/correr.py --continuar <ejecucion> --modelos <modelo>
+```
+
+Reemplaza sus respuestas, marca su run anterior en MLflow como `descartado` y
+regenera las hojas con todos los modelos (ids nuevos). Si las hojas ya tienen
+calificaciones, se niega a hacerlo. Otras opciones: `--casos`,
 `--modelos`, `--repeticiones`, `--sin-explicaciones`, `--hilos` y
 `python evaluacion_llm/correr.py --help`.
 
@@ -198,20 +215,23 @@ que la aplicación.
 
 ## Costos
 
-Costo aproximado de la evaluación completa (3 repeticiones, 7 modelos), medido
-con una piloto en diciembre de 2026: unos 10,700 tokens de entrada y 400 de
-salida por turno de chat.
+Costo real de una evaluación completa (3 repeticiones, 7 modelos, 162 tareas por
+modelo), corrida en diciembre de 2026 con precios de OpenRouter de ese momento:
 
-| Modelo | Costo aproximado |
+| Modelo | Costo real |
 |---|---|
-| `anthropic/claude-haiku-5.5` | US$0.20 |
-| `openai/gpt-6-luna` | US$0.20 |
-| `google/gemini-3.5-flash-lite` | US$0.66 |
-| `deepseek/deepseek-v4.1-flash` | US$0.11 |
-| `google/gemma-4-26b-a4b-it` | US$0.13 |
-| `qwen/qwen3.5-9b` | US$0.15 |
-| `anthropic/claude-sonnet-5.5` | US$3.97 |
-| **Total** | **unos US$5.40** (hasta US$7 con margen) |
+| `anthropic/claude-haiku-5.5` | US$0.18 |
+| `openai/gpt-6-luna` | US$0.03 |
+| `google/gemini-3.5-flash-lite` | US$0.32 |
+| `deepseek/deepseek-v4.1-flash` | US$0.06 |
+| `google/gemma-4-26b-a4b-it` | US$0.04 |
+| `qwen/qwen3.5-9b` | US$0.07 |
+| `anthropic/claude-sonnet-5.5` | US$3.53 |
+| **Total** | **unos US$4.25** |
+
+Cada turno de chat usa unos 10,000 tokens de entrada (el prompt, las
+herramientas y sus resultados). La referencia (`claude-sonnet-5.5`) es más del
+80 % del costo. Repetir un modelo con `--continuar` vuelve a cobrar ese modelo.
 
 Los precios cambian: antes de cada evaluación completa, corre una piloto y
 `--estimar`, que usa los precios actuales de OpenRouter. Para gastar menos,

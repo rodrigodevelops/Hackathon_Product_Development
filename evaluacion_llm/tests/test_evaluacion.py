@@ -125,3 +125,25 @@ def test_sin_rutas_personales_ni_claves():
             texto = archivo.read_text(encoding="utf-8", errors="ignore")
             assert not re.search(r"/home/|/Users/|C:\\\\Users", texto), archivo
             assert not re.search(r"sk-or-[\w-]{10,}|sk-[A-Za-z0-9]{20,}", texto), archivo
+
+
+def test_razonamiento_por_modelo():
+    assert correr.razonamiento("google/gemini-3.5-flash-lite") == "mínimo"
+    assert correr.razonamiento("anthropic/claude-haiku-5.5") == "desactivado"
+
+
+def test_reintenta_solo_errores_de_red(monkeypatch):
+    llamadas = []
+
+    def falso(caso, modelo, rep, llm, repo, pron):
+        llamadas.append(1)
+        error = "LLMNoDisponible: El modelo no respondió (OpenAIConnectionError)" if len(llamadas) == 1 else None
+        return {"error": error}
+
+    monkeypatch.setattr(correr, "_correr_caso", falso)
+    fila = correr.correr_caso({}, "m", 1, None, None, None, pausa_s=0)
+    assert len(llamadas) == 2 and fila["error"] is None and fila["reintentado_por_red"]
+
+    llamadas.clear()
+    monkeypatch.setattr(correr, "_correr_caso", lambda *a: llamadas.append(1) or {"error": "InvalidRequestError"})
+    assert correr.correr_caso({}, "m", 1, None, None, None, pausa_s=0)["error"] and len(llamadas) == 1

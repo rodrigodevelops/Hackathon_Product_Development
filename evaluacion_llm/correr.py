@@ -42,6 +42,9 @@ MODELOS = [  # los que compiten, la referencia de techo y el candidato a respald
     "anthropic/claude-sonnet-5.5",
     "qwen/qwen3.5-9b",
 ]
+# Modelos que no permiten desactivar el razonamiento ("Reasoning is mandatory"):
+# se evalúan con el mínimo que aceptan.
+RAZONAMIENTO_MINIMO = {"google/gemini-3.5-flash-lite", "anthropic/claude-sonnet-5.5"}
 REFERENCIA = {"anthropic/claude-sonnet-5.5"}   # no compite: solo para comparar
 RESPALDO_LOCAL = {"qwen/qwen3.5-9b"}           # se evalúa aparte
 
@@ -129,13 +132,20 @@ class _Atado:
         return self.medidor._medir(self.ejecutable, mensajes)
 
 
+def razonamiento(modelo: str) -> str:
+    return "mínimo" if modelo in RAZONAMIENTO_MINIMO else "desactivado"
+
+
 def cliente(modelo: str):
-    """El mismo cliente que usa la API (asistente.llm), con otro modelo."""
+    """El mismo cliente que usa la API (asistente.llm), con otro modelo. A los que
+    no permiten desactivar el razonamiento se les pide el mínimo."""
     os.environ["OPENROUTER_MODEL"] = modelo
     asistente.llm.cache_clear()
     c = asistente.llm()
     if c is None:
         sys.exit("Falta OPENROUTER_API_KEY (en el .env del repositorio o como variable de entorno).")
+    if modelo in RAZONAMIENTO_MINIMO:
+        c = c.model_copy(update={"extra_body": {**c.extra_body, "reasoning": {"effort": "minimal"}}})
     return c
 
 
@@ -184,7 +194,19 @@ def _suma_costo(llamadas: list[dict]) -> float | None:
     return round(sum(costos), 6) if costos and all(c is not None for c in costos) else None
 
 
-def correr_caso(caso: dict, modelo: str, rep: int, llm, repo, pron) -> dict:
+_ERRORES_DE_RED = ("ConnectionError", "Timeout", "APIConnectionError")
+
+
+def correr_caso(caso: dict, modelo: str, rep: int, llm, repo, pron, pausa_s: float = 20) -> dict:
+    """Corre el caso; si falla por la red (no por el modelo), lo reintenta una vez."""
+    fila = _correr_caso(caso, modelo, rep, llm, repo, pron)
+    if fila["error"] and any(e in fila["error"] for e in _ERRORES_DE_RED):
+        time.sleep(pausa_s)
+        fila = {**_correr_caso(caso, modelo, rep, llm, repo, pron), "reintentado_por_red": True}
+    return fila
+
+
+def _correr_caso(caso: dict, modelo: str, rep: int, llm, repo, pron) -> dict:
     medidor = Medidor(llm)
     historial: list[dict] = []
     usadas: list[str] = []
@@ -432,9 +454,16 @@ def registrar_automatico(ejecucion: str, modelo: str, resumen: dict, parametros:
     mlflow = _mlflow()
     with mlflow.start_run(run_name=modelo) as run:
         mlflow.set_tags({"ejecucion": ejecucion, "modelo": modelo, "estado": "esperando_calificacion"})
-        mlflow.log_params({**parametros, "modelo": modelo})
+        mlflow.log_params({**parametros, "modelo": modelo, "razonamiento": razonamiento(modelo)})
         mlflow.log_metrics({k: float(v) for k, v in resumen.items() if isinstance(v, (int, float, bool))})
         return run.info.run_id
+
+
+def descartar_run(run_id: str, motivo: str) -> None:
+    """Marca un run que se repitió (por ejemplo, por un error de configuración)."""
+    mlflow = _mlflow()
+    with mlflow.start_run(run_id=run_id):
+        mlflow.set_tags({"estado": "descartado", "motivo_descarte": motivo})
 
 
 def _revelar_en_mlflow(ejecucion, privado, filas, humano, notas, clave, tabla) -> None:
@@ -500,6 +529,8 @@ def main() -> None:
     ap.add_argument("--estimar", metavar="EJECUCION", help="estima el costo completo desde una piloto")
     ap.add_argument("--revelar", metavar="EJECUCION", help="une calificaciones y clave, y registra en MLflow")
     ap.add_argument("--hojas", type=Path, help="carpeta de las hojas calificadas (por defecto hojas/<ejecucion>)")
+    ap.add_argument("--continuar", metavar="EJECUCION",
+                    help="vuelve a correr --modelos dentro de una ejecución sin calificar y regenera las hojas")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("api.llm.asistente").setLevel(logging.ERROR)
@@ -525,16 +556,39 @@ def main() -> None:
     from api.db import Repositorio
     repo, pron = Repositorio(), Ingenuo()
     ultimo = max(p.ultimo_dato for p in repo.productos_activos()).strftime("%Y-%m")
-    ejecucion = datetime.now().strftime("%Y%m%d_%H%M%S")
-    privado = PRIVADO / ejecucion
-    privado.mkdir(parents=True)
     parametros = {"casos": len(casos), "explicaciones": len(explicaciones), "repeticiones": a.repeticiones,
                   "pronostico": "ingenuo (congelado)", "datos_hasta": ultimo, "fecha": date.today().isoformat(),
-                  "razonamiento": "desactivado", "proveedores": "data_collection=deny"}
-    (privado / "parametros.json").write_text(json.dumps({**parametros, "modelos": modelos}, indent=2))
+                  "proveedores": "data_collection=deny"}
+    todas, runs = [], {}
+    if a.continuar:
+        # Mismas condiciones que la ejecución original; se reemplazan solo los modelos indicados.
+        ejecucion, privado = a.continuar, PRIVADO / a.continuar
+        if (HOJAS / ejecucion).exists() and any(
+                any(v.strip() for k, v in fila.items() if k not in ("id", "caso", "conversacion_previa", "respuesta"))
+                for hoja in (HOJAS / ejecucion).glob("calificar_*.csv")
+                for fila in csv.DictReader(open(hoja, encoding="utf-8"))):
+            sys.exit("Las hojas de esa ejecución ya tienen calificaciones: no se pueden regenerar.")
+        anteriores = json.loads((privado / "parametros.json").read_text())
+        todas = [f for f in (json.loads(linea) for linea in open(privado / "respuestas.jsonl", encoding="utf-8"))
+                 if f["modelo"] not in modelos]
+        if (privado / "mlflow_runs.json").exists():
+            runs = json.loads((privado / "mlflow_runs.json").read_text())
+        for m in modelos:
+            if m in runs and not a.sin_mlflow:
+                descartar_run(runs.pop(m), "se repitió con --continuar")
+        modelos_totales = list(dict.fromkeys(anteriores["modelos"] + modelos))
+        with open(privado / "respuestas.jsonl", "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(f, ensure_ascii=False) + "\n" for f in todas)
+    else:
+        ejecucion = datetime.now().strftime("%Y%m%d_%H%M%S")
+        privado = PRIVADO / ejecucion
+        privado.mkdir(parents=True)
+        modelos_totales = modelos
+    (privado / "parametros.json").write_text(json.dumps(
+        {**parametros, "modelos": modelos_totales,
+         "razonamiento": {m: razonamiento(m) for m in modelos_totales}}, indent=2, ensure_ascii=False))
     log.info("Ejecución %s: datos hasta %s, pronóstico ingenuo.", ejecucion, ultimo)
 
-    todas, runs = [], {}
     for modelo in modelos:
         llm = cliente(modelo)
         tareas = [(correr_caso, c, r) for c in casos for r in range(1, a.repeticiones + 1)]
@@ -555,7 +609,7 @@ def main() -> None:
             except Exception as e:
                 log.warning("No se pudo registrar %s en MLflow (%s)", modelo, type(e).__name__)
 
-    resumenes = {m: resumir([f for f in todas if f["modelo"] == m]) for m in modelos}
+    resumenes = {m: resumir([f for f in todas if f["modelo"] == m]) for m in modelos_totales}
     with open(privado / "resumen.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["modelo", *next(iter(resumenes.values()))])
         w.writeheader()
