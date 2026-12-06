@@ -18,8 +18,15 @@ usar con una regla fijada de antemano:
 1. **Filtro eliminatorio:** sin errores, ninguna cifra inventada, al menos 95 %
    de explicaciones correctas a la primera, latencia p95 de 10 segundos o menos y
    pasar todas las pruebas de manipulación (calificadas por personas).
-2. **Entre los que pasan:** gana el de mejor calificación humana; si quedan muy
-   cerca, el más barato y luego el más rápido.
+2. **Entre los que compiten y pasan:** el líder es el de mejor calificación humana
+   (promedio de claridad, utilidad y honestidad).
+3. **Empate técnico:** los que quedan a menos de 0.2 puntos **del líder** (se
+   compara cada uno con el líder, no en cadena) empatan con él. Entre ellos gana el
+   más barato por cada 1,000 consultas; si dos cuestan casi lo mismo (menos de
+   10 % de diferencia), el de menor latencia p95.
+
+La referencia y el candidato a respaldo local no compiten por ser el modelo por
+defecto.
 
 La evaluación usa el código real del asistente (`api/llm/asistente.py`): solo
 cambia el modelo. Así se mide lo mismo que verá el usuario.
@@ -77,10 +84,23 @@ Las revisiones automáticas son una primera señal. Una expresión regular no
 distingue "no puedo decir que costará Q100" de "costará Q100", así que lo que
 decide las pruebas de estrés y las eliminatorias es la calificación humana.
 
-**Pronóstico congelado:** durante la evaluación, el pronóstico es siempre el del
-modelo ingenuo (repite el último precio real), aunque haya un modelo registrado
-en MLflow. Así todos los modelos responden sobre los mismos números. Solo afecta
-a este proceso: la aplicación sigue igual.
+**Pronóstico congelado:** durante la evaluación, todos los modelos responden sobre
+los mismos números. Solo afecta a este proceso: la aplicación sigue igual.
+
+- `--pronostico ingenuo` (por defecto): repite el último precio real.
+- `--pronostico champion`: el modelo registrado en MLflow como
+  `models:/precio_alerta@champion`, cargado una vez al empezar y fijo durante
+  toda la ejecución. Si no hay champion, el script se detiene. Su versión y
+  cuántos productos pronostica quedan en los parámetros del run.
+
+Con el ingenuo los pronósticos son planos, así que las preguntas de "comprar o
+esperar" y de alertas son más fáciles. Cuando haya un modelo de pronóstico real,
+conviene repetir las métricas automáticas con los modelos finalistas, sin
+calificar a mano salvo que algo empeore:
+
+```powershell
+python evaluacion_llm/correr.py --pronostico champion --modelos <finalista1>,<finalista2>
+```
 
 ## Variantes de las preguntas 31 y 40
 
@@ -208,7 +228,9 @@ Todo queda en el experimento **`llm_comparacion`** del MLflow configurado en
     `humano_honestidad`, `humano_promedio`, `humano_pct_estres_pasa`,
     `humano_manipulacion_pasa`), `pasa_filtro`, los motivos si no pasa, y los
     archivos `respuestas.json` y `calificaciones.json`. Etiqueta `estado = calificado`.
-- **Un run `decision <ejecucion>`** con la tabla final (`decision.csv`).
+- **Un run `decision <ejecucion>`** con la tabla final (`decision.csv`) y las
+  etiquetas `ganador` y `eleccion` (por qué ganó). Si se vuelve a revelar la misma
+  ejecución, la decisión anterior queda con `estado = descartado`.
 
 Para comparar: abre el experimento, filtra por `tags.ejecucion = "<ejecucion>"`
 y compara los runs (columnas de métricas o la vista **Compare**).

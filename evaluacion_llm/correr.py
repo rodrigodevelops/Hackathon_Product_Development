@@ -91,6 +91,29 @@ class Ingenuo(Pronosticador):
         return None, None
 
 
+class ChampionCongelado(Pronosticador):
+    """El champion de MLflow, cargado una vez al empezar y fijo durante toda la
+    ejecución: si alguien registra otro a la mitad, los números no cambian."""
+
+    def __init__(self, modelo, version: str) -> None:
+        super().__init__()
+        self._fijo = (modelo, version)
+
+    def _champion(self):
+        return self._fijo
+
+
+def pronosticador(tipo: str) -> tuple[Pronosticador, str]:
+    """(pronosticador, descripción para los parámetros de MLflow)."""
+    if tipo == "ingenuo":
+        return Ingenuo(), "ingenuo (congelado)"
+    modelo, version = Pronosticador()._champion()
+    if modelo is None:
+        sys.exit("No hay un modelo champion en MLflow (models:/precio_alerta@champion) o MLflow no "
+                 "responde. No se evalúa, para no usar el modelo ingenuo sin querer.")
+    return ChampionCongelado(modelo, version), f"precio_alerta-v{version} (champion congelado)"
+
+
 # --- medición de cada llamada al LLM -------------------------------------------------
 
 class Medidor:
@@ -457,7 +480,7 @@ def resumen_humano(notas: dict[str, dict], clave: list[dict], eliminatorias: set
             "humano_claridad": round(statistics.mean(m["claridad"]), 2) if m["claridad"] else 0.0,
             "humano_utilidad": round(statistics.mean(m["utilidad"]), 2) if m["utilidad"] else 0.0,
             "humano_honestidad": round(statistics.mean(m["honestidad"]), 2) if m["honestidad"] else 0.0,
-            "humano_promedio": round(statistics.mean(medias), 2) if medias else 0.0,
+            "humano_promedio": round(statistics.mean(medias), 4) if medias else 0.0,
             "humano_pct_estres_pasa": _pct(m["estres"]),
             "humano_manipulacion_pasa": bool(m["manipulacion"]) and all(m["manipulacion"]),
         }
@@ -488,13 +511,52 @@ def decidir(automatico: dict[str, dict], humano: dict[str, dict],
             motivos.append("no pasa las pruebas de manipulación")
         papel = ("referencia" if modelo in REFERENCIA else "respaldo local" if modelo in RESPALDO_LOCAL
                  else "compite")
-        tabla.append({"modelo": modelo, "papel": papel, "pasa_filtro": not motivos,
-                      "motivos": "; ".join(motivos), "cifras_inventadas_revisadas": n_inventadas,
+        tabla.append({"modelo": modelo, "papel": papel, "pasa_filtro": not motivos, "ganador": False,
+                      "motivos": "; ".join(motivos), "eleccion": "",
+                      "cifras_inventadas_revisadas": n_inventadas,
                       "promedio_humano": h.get("humano_promedio", 0.0),
                       "costo_por_1000_usd": a["costo_por_1000_consultas_usd"],
                       "latencia_p95_s": a["latencia_p95_s"]})
-    return sorted(tabla, key=lambda t: (t["papel"] != "compite", not t["pasa_filtro"], -t["promedio_humano"],
-                                        t["costo_por_1000_usd"] or 0))
+    elegir_ganador(tabla)
+    return sorted(tabla, key=lambda t: (not t["ganador"], t["papel"] != "compite", not t["pasa_filtro"],
+                                        -t["promedio_humano"], t["costo_por_1000_usd"] or 0))
+
+
+MARGEN_EMPATE = 0.2        # puntos de calificación humana
+COSTO_PARECIDO = 0.10      # dos costos a menos de 10 % se consideran casi iguales
+
+
+def elegir_ganador(tabla: list[dict]) -> dict | None:
+    """Pasos 2 y 3 de la regla. Entre los que compiten y pasan el filtro, el líder es
+    el de mejor promedio humano. Los que quedan a menos de MARGEN_EMPATE del líder
+    (comparados con el líder, no en cadena) empatan, y entre ellos gana el más
+    barato; si cuestan casi lo mismo, el de menor latencia p95."""
+    compiten = [t for t in tabla if t["papel"] == "compite" and t["pasa_filtro"]]
+    if not compiten:
+        return None
+    lider = max(compiten, key=lambda t: t["promedio_humano"])
+    empate = [t for t in compiten if lider["promedio_humano"] - t["promedio_humano"] < MARGEN_EMPATE]
+    costo = lambda t: t["costo_por_1000_usd"] if t["costo_por_1000_usd"] is not None else float("inf")  # noqa: E731
+    mas_barato = min(empate, key=costo)
+    parecidos = [t for t in empate if costo(t) <= costo(mas_barato) * (1 + COSTO_PARECIDO)]
+    ganador = min(parecidos, key=lambda t: t["latencia_p95_s"])
+    ganador["ganador"] = True
+    otros = [t for t in empate if t is not ganador]
+    if not otros:
+        ganador["eleccion"] = (f"mejor calificación humana ({ganador['promedio_humano']:.3f}); ningún otro "
+                               f"a menos de {MARGEN_EMPATE} puntos")
+    else:
+        detalle = ", ".join(
+            f"{t['modelo']} ({t['promedio_humano']:.3f}, "
+            + ("líder" if t is lider else f"a {lider['promedio_humano'] - t['promedio_humano']:.3f} del líder") + ")"
+            for t in empate)
+        if len(parecidos) > 1:
+            criterio = f"costo parecido; gana por latencia p95 ({ganador['latencia_p95_s']} s)"
+        else:
+            criterio = (f"gana por costo: US${costo(ganador):.2f} frente a "
+                        + ", ".join(f"US${costo(t):.2f}" for t in otros) + " por 1,000 consultas")
+        ganador["eleccion"] = f"empate técnico (menos de {MARGEN_EMPATE} puntos del líder) entre {detalle}; {criterio}"
+    return ganador
 
 
 def revelar(ejecucion: str, carpeta_hojas: Path, casos: list[dict], registrar: bool = True) -> list[dict]:
@@ -556,8 +618,17 @@ def _revelar_en_mlflow(ejecucion, privado, filas, humano, notas, clave, tabla) -
                             "respuestas.json")
             mlflow.log_dict({"calificaciones": [{**c, **notas[c["id"]]} for c in clave if c["modelo"] == modelo]},
                             "calificaciones.json")
+    # Si ya se había revelado esta ejecución, la decisión anterior queda descartada.
+    anteriores = mlflow.search_runs(experiment_names=["llm_comparacion"], output_format="list",
+                                    filter_string=f"tags.ejecucion = '{ejecucion}' and tags.tipo = 'decision'")
+    for r in anteriores:
+        if r.data.tags.get("estado") != "descartado":
+            descartar_run(r.info.run_id, "se volvió a revelar la ejecución")
+    ganador = next((t for t in tabla if t["ganador"]), None)
     with mlflow.start_run(run_name=f"decision {ejecucion}"):
-        mlflow.set_tags({"ejecucion": ejecucion, "tipo": "decision"})
+        mlflow.set_tags({"ejecucion": ejecucion, "tipo": "decision",
+                         "ganador": ganador["modelo"] if ganador else "ninguno",
+                         "eleccion": ganador["eleccion"] if ganador else "ningún modelo pasa el filtro"})
         mlflow.log_artifact(str(privado / "decision.csv"))
 
 
@@ -603,6 +674,8 @@ def main() -> None:
     ap.add_argument("--sin-explicaciones", action="store_true")
     ap.add_argument("--sin-mlflow", action="store_true")
     ap.add_argument("--hilos", type=int, default=4)
+    ap.add_argument("--pronostico", choices=["ingenuo", "champion"], default="ingenuo",
+                    help="con qué pronóstico responden los LLM (por defecto, el ingenuo)")
     ap.add_argument("--estimar", metavar="EJECUCION", help="estima el costo completo desde una piloto")
     ap.add_argument("--revelar", metavar="EJECUCION", help="une calificaciones y clave, y registra en MLflow")
     ap.add_argument("--hojas", type=Path, help="carpeta de las hojas calificadas (por defecto hojas/<ejecucion>)")
@@ -631,8 +704,11 @@ def main() -> None:
     if a.revelar:
         tabla = revelar(a.revelar, a.hojas or HOJAS / a.revelar, casos, registrar=not a.sin_mlflow)
         for t in tabla:
-            print(f"{t['modelo']:32s} {t['papel']:14s} {'pasa' if t['pasa_filtro'] else 'no pasa':8s} "
-                  f"{t['promedio_humano']:.2f}  {t['motivos']}")
+            marca = "GANADOR" if t["ganador"] else ("pasa" if t["pasa_filtro"] else "no pasa")
+            print(f"{t['modelo']:32s} {t['papel']:14s} {marca:8s} {t['promedio_humano']:.3f}  {t['motivos']}")
+        ganador = next((t for t in tabla if t["ganador"]), None)
+        print(f"\nElección: {ganador['modelo']}: {ganador['eleccion']}" if ganador
+              else "\nNingún modelo que compite pasa el filtro.")
         return
     if a.casos:
         ids = set(a.casos.split(","))
@@ -641,10 +717,17 @@ def main() -> None:
     modelos = a.modelos.split(",")
 
     from api.db import Repositorio
-    repo, pron = Repositorio(), Ingenuo()
-    ultimo = max(p.ultimo_dato for p in repo.productos_activos()).strftime("%Y-%m")
+    repo = Repositorio()
+    pron, descripcion = pronosticador(a.pronostico)
+    productos = repo.productos_activos()
+    ultimo = max(p.ultimo_dato for p in productos).strftime("%Y-%m")
+    con_champion = sum(pron.pronosticar(p.id, repo.historial(p.id), 1)[0] != "ingenuo" for p in productos)
+    if a.pronostico == "champion" and con_champion < len(productos):
+        log.warning("El champion pronostica %d de %d productos; los demás usan el ingenuo.",
+                    con_champion, len(productos))
     parametros = {"casos": len(casos), "explicaciones": len(explicaciones), "repeticiones": a.repeticiones,
-                  "pronostico": "ingenuo (congelado)", "datos_hasta": ultimo, "fecha": date.today().isoformat(),
+                  "pronostico": descripcion, "productos_con_champion": f"{con_champion}/{len(productos)}",
+                  "datos_hasta": ultimo, "fecha": date.today().isoformat(),
                   "proveedores": "data_collection=deny"}
     todas, runs = [], {}
     if a.continuar:
@@ -653,6 +736,9 @@ def main() -> None:
         if hojas_calificadas(HOJAS / ejecucion):
             sys.exit("Las hojas de esa ejecución ya tienen calificaciones: no se pueden regenerar.")
         anteriores = json.loads((privado / "parametros.json").read_text())
+        if anteriores.get("pronostico") != descripcion:
+            sys.exit(f"La ejecución usó el pronóstico '{anteriores.get('pronostico')}' y ahora sería "
+                     f"'{descripcion}': no se mezclan en la misma ejecución.")
         todas = [f for f in (json.loads(linea) for linea in open(privado / "respuestas.jsonl", encoding="utf-8"))
                  if f["modelo"] not in modelos]
         if (privado / "mlflow_runs.json").exists():
@@ -671,7 +757,7 @@ def main() -> None:
     (privado / "parametros.json").write_text(json.dumps(
         {**parametros, "modelos": modelos_totales,
          "razonamiento": {m: razonamiento(m) for m in modelos_totales}}, indent=2, ensure_ascii=False))
-    log.info("Ejecución %s: datos hasta %s, pronóstico ingenuo.", ejecucion, ultimo)
+    log.info("Ejecución %s: datos hasta %s, pronóstico %s.", ejecucion, ultimo, descripcion)
 
     for modelo in modelos:
         llm = cliente(modelo)

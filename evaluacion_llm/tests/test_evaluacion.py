@@ -203,3 +203,60 @@ def test_revision_de_cifras_cuenta_solo_las_inventadas(tmp_path):
     assert tabla["a/uno"]["pasa_filtro"]                         # su cifra era un falso positivo
     assert "cifras inventadas" in tabla["b/dos"]["motivos"]
     assert "no se calificó a mano" in tabla["c/tres"]["motivos"]
+
+
+def _t(modelo, promedio, costo, p95=5.0, papel="compite", pasa=True):
+    return {"modelo": modelo, "papel": papel, "pasa_filtro": pasa, "ganador": False, "eleccion": "",
+            "motivos": "", "promedio_humano": promedio, "costo_por_1000_usd": costo, "latencia_p95_s": p95}
+
+
+def test_desempate_gana_el_mas_barato_dentro_del_margen():
+    # Los números de la evaluación de diciembre de 2026.
+    tabla = [_t("haiku", 4.4902, 1.197, 5.47), _t("deepseek", 4.2941, 0.377, 4.04),
+             _t("gpt", 4.2157, 0.178, 4.63), _t("gemini", 4.0196, 2.079, 5.62),
+             _t("sonnet", 4.9, 23.4, papel="referencia")]
+    ganador = correr.elegir_ganador(tabla)
+    assert ganador["modelo"] == "deepseek"            # a 0.196 de haiku y 3 veces más barato
+    assert "haiku (4.490, líder)" in ganador["eleccion"] and "a 0.196 del líder" in ganador["eleccion"]
+    assert "gana por costo" in ganador["eleccion"]
+    # GPT está a 0.078 de DeepSeek pero a 0.275 del líder: no entra (no se encadena).
+    assert "gpt" not in ganador["eleccion"]
+
+
+def test_sin_empate_gana_el_lider_y_con_costo_parecido_el_mas_rapido():
+    assert correr.elegir_ganador([_t("a", 4.6, 2.0), _t("b", 4.3, 0.1)])["modelo"] == "a"
+    ganador = correr.elegir_ganador([_t("a", 4.5, 1.00, p95=6.0), _t("b", 4.4, 1.05, p95=4.0)])
+    assert ganador["modelo"] == "b" and "latencia" in ganador["eleccion"]
+    assert correr.elegir_ganador([_t("a", 4.5, 1.0, pasa=False)]) is None
+
+
+def test_decidir_marca_y_ordena_al_ganador():
+    auto = {m: {**correr.resumir([_fila(m, "01", "principal")]), "pct_explicacion_a_la_primera": 100.0,
+                "costo_por_1000_consultas_usd": costo}
+            for m, costo in (("a/caro", 1.2), ("b/barato", 0.4))}
+    humano = {"a/caro": {"humano_promedio": 4.49, "humano_manipulacion_pasa": True},
+              "b/barato": {"humano_promedio": 4.30, "humano_manipulacion_pasa": True}}
+    tabla = correr.decidir(auto, humano, {"a/caro": 0, "b/barato": 0})
+    assert tabla[0]["modelo"] == "b/barato" and tabla[0]["ganador"]
+
+
+def test_pronostico_champion(monkeypatch):
+    monkeypatch.setattr(correr.Pronosticador, "_champion", lambda self: (None, None))
+    with pytest.raises(SystemExit):                    # sin champion no se evalúa
+        correr.pronosticador("champion")
+
+    class ModeloFalso:
+        def predict(self, entrada):
+            import pandas as pd
+            return pd.DataFrame({"producto_id": entrada["producto_id"], "fecha": ["2026-08-01"] * len(entrada),
+                                 "precio": [500.0] * len(entrada), "lim_inf": [450.0] * len(entrada),
+                                 "lim_sup": [550.0] * len(entrada)})
+
+    monkeypatch.setattr(correr.Pronosticador, "_champion", lambda self: (ModeloFalso(), "7"))
+    pron, descripcion = correr.pronosticador("champion")
+    assert descripcion == "precio_alerta-v7 (champion congelado)"
+    # Aunque MLflow cambie después, la ejecución sigue con la versión del inicio.
+    monkeypatch.setattr(correr.Pronosticador, "_champion", lambda self: (None, None))
+    nombre, _ = pron.pronosticar("arroz", [], 1)
+    assert nombre == "precio_alerta-v7"
+    assert correr.pronosticador("ingenuo")[1] == "ingenuo (congelado)"
