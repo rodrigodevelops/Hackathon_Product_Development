@@ -199,3 +199,24 @@ class CostoMenu(BaseModel):
     meses: list[CostoMes] = Field(description="Costo total esperado por mes")
     lineas: list[LineaMenu]
     escenario: Escenario | None = None
+
+
+# --- Ingesta: /ingest ---------------------------------------------------------
+
+EstadoIngesta = Literal["en_cola", "en_curso", "exitosa", "fallida"]
+
+
+class TareaIngesta(BaseModel):
+    tarea: str = Field(examples=["cargar_precios_maga"])
+    estado: Literal["pendiente", "en_curso", "exitosa", "fallida", "omitida", "reintentando"]
+
+
+class Ingesta(BaseModel):
+    dag: str = Field(examples=["actualizar_datos"])
+    ejecucion: str = Field(description="id de la ejecución en Airflow", examples=["api__20261206T150000"])
+    estado: EstadoIngesta
+    inicio: str | None = Field(default=None, description="Fecha y hora ISO en que empezó")
+    fin: str | None = Field(default=None, description="Fecha y hora ISO en que terminó")
+    ya_en_curso: bool = Field(default=False, description="True si ya había una ejecución activa "
+                                                        "y no se lanzó otra")
+    tareas: list[TareaIngesta] = Field(default_factory=list, description="En el orden del DAG")

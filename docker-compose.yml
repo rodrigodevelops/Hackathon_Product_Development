@@ -164,6 +164,12 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      # POST /ingest dispara el DAG con la API REST de Airflow (token en /auth/token).
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_USERNAME: ${AIRFLOW_USERNAME:-}
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:-}
+      # Clave para lanzar o cancelar la ingesta; vacía = sin clave (ver .env.example).
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
     ports:
       - "${API_PORT:-8000}:8000"
     healthcheck:
