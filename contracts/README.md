@@ -6,11 +6,11 @@ Acuerdos de cómo pasa la información entre las capas del proyecto.
 |---|---|---|
 | 1. Tabla de precios | Datos → Modelado | [`db/init/01_schema.sql`](../db/init/01_schema.sql) |
 | 2. JSON de la API | API → Interfaz | [`esquemas.py`](esquemas.py) |
-| 3. Modelo en MLflow | Modelado → API | pendiente (persona 2) |
+| 3. Modelo en MLflow | Modelado → API | pendiente...... |
 | Infraestructura de la API e interfaz | Infraestructura → API | [`infra-api.md`](infra-api.md) |
 | Infraestructura del modelado | Infraestructura → Modelado | [`modelado.md`](modelado.md) |
 
-## Datos para entrenar (persona 2)
+## Datos para entrenar (pendiente modelado)
 
 Entrena con los archivos de `data/procesado/` (los genera `python -m ingest.exportar`
 y los versiona DVC), no consultando Postgres directo. Así lo que se entrena es
@@ -72,7 +72,7 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
   champion de MLflow) o `ingenuo` (el último precio, con un intervalo del 90 %
   medido con la volatilidad de los últimos 10 años).
 
-## Contrato 3: lo que la API espera del modelo (propuesta, por confirmar con persona 2)
+## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
 
 La API carga `models:/precio_alerta@champion` y llama a `predict()` así:
 
