@@ -1,0 +1,13 @@
+# Nada de lo que genera una ejecución se versiona: los resultados van a MLflow, y
+# la clave y las respuestas a la carpeta privada (~/.precioalerta/evaluacion_llm/).
+hojas/
+resultados/
+clave*.csv
+calificar_*.csv
+decision.csv
+resumen.csv
+*.jsonl
+parametros.json
+mlflow_runs.json
+.env
+__pycache__/
