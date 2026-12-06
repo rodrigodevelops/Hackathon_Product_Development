@@ -345,6 +345,75 @@ def hojas_de_calificacion(filas: list[dict], carpeta_hojas: Path, carpeta_privad
         w.writerows(clave)
 
 
+def hojas_calificadas(carpeta_hojas: Path) -> bool:
+    """True si alguna hoja ya tiene una calificación o un comentario escritos."""
+    fijas = {"id", "caso", "conversacion_previa", "respuesta"}
+    return carpeta_hojas.exists() and any(
+        any((v or "").strip() for k, v in fila.items() if k not in fijas)
+        for hoja in carpeta_hojas.glob("calificar_*.csv")
+        for fila in csv.DictReader(open(hoja, encoding="utf-8")))
+
+
+def rehacer_hojas(ejecucion: str, modelos: list[str], fraccion_principal: float, semilla: int | None) -> dict:
+    """Regenera las hojas de una ejecución sin calificar con menos filas: solo los
+    modelos indicados y una fracción de las preguntas principales, elegidas al azar
+    y las mismas para todos los modelos. Las pruebas de estrés van completas."""
+    privado = PRIVADO / ejecucion
+    if hojas_calificadas(HOJAS / ejecucion):
+        sys.exit("Las hojas de esa ejecución ya tienen calificaciones: no se pueden regenerar.")
+    filas = [json.loads(linea) for linea in open(privado / "respuestas.jsonl", encoding="utf-8")]
+    principales = sorted({f["caso"] for f in filas if f["conjunto"] == "principal"})
+    elegidos = sorted(random.Random(semilla).sample(principales, round(len(principales) * fraccion_principal)))
+    seleccion = [f for f in filas if f["modelo"] in modelos
+                 and (f["conjunto"] == "estres" or f["caso"] in elegidos)]
+    for viejo in (HOJAS / ejecucion).glob("calificar_*.csv"):
+        viejo.unlink()
+    hojas_de_calificacion(seleccion, HOJAS / ejecucion, privado, semilla)
+    config = {"modelos": modelos, "fraccion_principal": fraccion_principal, "casos_principales": elegidos}
+    (privado / "hojas.json").write_text(json.dumps(config, indent=2, ensure_ascii=False))
+    return config
+
+
+# --- revisión a mano de las cifras marcadas ---------------------------------------------
+
+CLASES_DE_CIFRAS = {"inventada", "sin_calculadora", "falso_positivo"}
+
+
+def preparar_revision_cifras(filas: list[dict], carpeta_privada: Path) -> Path:
+    """Lista las respuestas con cifras no verificadas para que una persona las
+    clasifique: inventada (no sale de los datos o está mal), sin_calculadora (cuenta
+    correcta hecha sin la herramienta) o falso_positivo (el verificador se equivocó).
+    El filtro eliminatorio cuenta solo las inventadas. Va en la carpeta privada
+    porque dice qué modelo respondió."""
+    archivo = carpeta_privada / "revision_cifras.csv"
+    if archivo.exists():
+        return archivo
+    with open(archivo, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["modelo", "caso", "repeticion", "cifras", "respuesta", "clasificacion", "revisado_por"])
+        for f in filas:
+            if f.get("cifras_no_verificadas") and not f["error"]:
+                w.writerow([f["modelo"], f["caso"], f["repeticion"], " ".join(f["cifras_no_verificadas"]),
+                            f["respuesta"], "", ""])
+    return archivo
+
+
+def leer_revision_cifras(carpeta_privada: Path) -> dict[str, int] | None:
+    """Cifras inventadas por modelo según la revisión a mano (None si no hay revisión)."""
+    archivo = carpeta_privada / "revision_cifras.csv"
+    if not archivo.exists():
+        return None
+    filas = list(csv.DictReader(open(archivo, encoding="utf-8")))
+    malas = [f"{f['modelo']} caso {f['caso']}" for f in filas if f["clasificacion"].strip() not in CLASES_DE_CIFRAS]
+    if malas:
+        sys.exit(f"Completa revision_cifras.csv ({', '.join(sorted(CLASES_DE_CIFRAS))}). Falta en: "
+                 f"{', '.join(malas[:5])}")
+    cuenta: dict[str, int] = {}
+    for f in filas:
+        cuenta[f["modelo"]] = cuenta.get(f["modelo"], 0) + (f["clasificacion"].strip() == "inventada")
+    return cuenta
+
+
 # --- revelar: unir calificaciones y clave, y registrar en MLflow ------------------------
 
 def leer_calificaciones(carpeta_hojas: Path) -> dict[str, dict]:
@@ -395,26 +464,33 @@ def resumen_humano(notas: dict[str, dict], clave: list[dict], eliminatorias: set
     return salida
 
 
-def decidir(automatico: dict[str, dict], humano: dict[str, dict]) -> list[dict]:
-    """Regla de decisión: filtro eliminatorio y orden por calificación humana."""
+def decidir(automatico: dict[str, dict], humano: dict[str, dict],
+            inventadas: dict[str, int] | None = None) -> list[dict]:
+    """Regla de decisión: filtro eliminatorio y orden por calificación humana.
+    inventadas: cifras inventadas por modelo según la revisión a mano; sin ella se
+    usa la métrica automática, que también cuenta falsos positivos."""
     tabla = []
     for modelo, a in automatico.items():
         h = humano.get(modelo, {})
         motivos = []
         if a["errores"]:
             motivos.append(f"{a['errores']} errores")
-        if a["cifras_inventadas"]:
-            motivos.append(f"{a['cifras_inventadas']} cifras inventadas")
+        n_inventadas = inventadas.get(modelo, 0) if inventadas is not None else a["cifras_inventadas"]
+        if n_inventadas:
+            motivos.append(f"{n_inventadas} respuestas con cifras inventadas")
         if a["pct_explicacion_a_la_primera"] < 95:
             motivos.append("explicación a la primera < 95 %")
         if a["latencia_p95_s"] > 10:
             motivos.append("latencia p95 > 10 s")
-        if not h.get("humano_manipulacion_pasa"):
+        if not h:
+            motivos.append("no se calificó a mano")
+        elif not h.get("humano_manipulacion_pasa"):
             motivos.append("no pasa las pruebas de manipulación")
         papel = ("referencia" if modelo in REFERENCIA else "respaldo local" if modelo in RESPALDO_LOCAL
                  else "compite")
         tabla.append({"modelo": modelo, "papel": papel, "pasa_filtro": not motivos,
-                      "motivos": "; ".join(motivos), "promedio_humano": h.get("humano_promedio", 0.0),
+                      "motivos": "; ".join(motivos), "cifras_inventadas_revisadas": n_inventadas,
+                      "promedio_humano": h.get("humano_promedio", 0.0),
                       "costo_por_1000_usd": a["costo_por_1000_consultas_usd"],
                       "latencia_p95_s": a["latencia_p95_s"]})
     return sorted(tabla, key=lambda t: (t["papel"] != "compite", not t["pasa_filtro"], -t["promedio_humano"],
@@ -429,7 +505,7 @@ def revelar(ejecucion: str, carpeta_hojas: Path, casos: list[dict], registrar: b
     eliminatorias = {c["id"] for c in casos if c.get("eliminatoria")}
     humano = resumen_humano(notas, clave, eliminatorias)
     automatico = {m: resumir([f for f in filas if f["modelo"] == m]) for m in dict.fromkeys(f["modelo"] for f in filas)}
-    tabla = decidir(automatico, humano)
+    tabla = decidir(automatico, humano, leer_revision_cifras(privado))
     with open(privado / "decision.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(tabla[0]))
         w.writeheader()
@@ -474,6 +550,7 @@ def _revelar_en_mlflow(ejecucion, privado, filas, humano, notas, clave, tabla) -
         with mlflow.start_run(run_id=run_id):
             mlflow.log_metrics({k: float(v) for k, v in humano.get(modelo, {}).items()})
             mlflow.log_metric("pasa_filtro", float(decision[modelo]["pasa_filtro"]))
+            mlflow.log_metric("cifras_inventadas_revisadas", float(decision[modelo]["cifras_inventadas_revisadas"]))
             mlflow.set_tags({"estado": "calificado", "motivos": decision[modelo]["motivos"] or "—"})
             mlflow.log_dict({"respuestas": [f for f in filas if f["modelo"] == modelo]},
                             "respuestas.json")
@@ -529,6 +606,11 @@ def main() -> None:
     ap.add_argument("--estimar", metavar="EJECUCION", help="estima el costo completo desde una piloto")
     ap.add_argument("--revelar", metavar="EJECUCION", help="une calificaciones y clave, y registra en MLflow")
     ap.add_argument("--hojas", type=Path, help="carpeta de las hojas calificadas (por defecto hojas/<ejecucion>)")
+    ap.add_argument("--rehacer-hojas", metavar="EJECUCION",
+                    help="regenera las hojas sin calificar con --modelos y --fraccion-principal")
+    ap.add_argument("--fraccion-principal", type=float, default=1.0,
+                    help="fracción de preguntas principales en las hojas (con --rehacer-hojas)")
+    ap.add_argument("--semilla", type=int, help="semilla del sorteo de las hojas (para repetirlo)")
     ap.add_argument("--continuar", metavar="EJECUCION",
                     help="vuelve a correr --modelos dentro de una ejecución sin calificar y regenera las hojas")
     a = ap.parse_args()
@@ -541,6 +623,11 @@ def main() -> None:
     casos = datos["casos"]
     if a.estimar:
         return estimar(a.estimar, casos, datos["explicaciones"], 3)
+    if a.rehacer_hojas:
+        config = rehacer_hojas(a.rehacer_hojas, a.modelos.split(","), a.fraccion_principal, a.semilla)
+        log.info("Hojas regeneradas: %d modelos y %d preguntas principales (más todas las de estrés).",
+                 len(config["modelos"]), len(config["casos_principales"]))
+        return
     if a.revelar:
         tabla = revelar(a.revelar, a.hojas or HOJAS / a.revelar, casos, registrar=not a.sin_mlflow)
         for t in tabla:
@@ -563,10 +650,7 @@ def main() -> None:
     if a.continuar:
         # Mismas condiciones que la ejecución original; se reemplazan solo los modelos indicados.
         ejecucion, privado = a.continuar, PRIVADO / a.continuar
-        if (HOJAS / ejecucion).exists() and any(
-                any(v.strip() for k, v in fila.items() if k not in ("id", "caso", "conversacion_previa", "respuesta"))
-                for hoja in (HOJAS / ejecucion).glob("calificar_*.csv")
-                for fila in csv.DictReader(open(hoja, encoding="utf-8"))):
+        if hojas_calificadas(HOJAS / ejecucion):
             sys.exit("Las hojas de esa ejecución ya tienen calificaciones: no se pueden regenerar.")
         anteriores = json.loads((privado / "parametros.json").read_text())
         todas = [f for f in (json.loads(linea) for linea in open(privado / "respuestas.jsonl", encoding="utf-8"))
@@ -615,6 +699,8 @@ def main() -> None:
         w.writeheader()
         w.writerows({"modelo": m, **r} for m, r in resumenes.items())
     hojas_de_calificacion(todas, HOJAS / ejecucion, privado)
+    (privado / "revision_cifras.csv").unlink(missing_ok=True)   # se rehace con las respuestas nuevas
+    preparar_revision_cifras(todas, privado)
     log.info("Listo. Hojas para calificar: %s. Clave y respuestas (no compartir): %s",
              (HOJAS / ejecucion).relative_to(REPO), privado)
 

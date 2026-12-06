@@ -65,7 +65,7 @@ Cada pregunta se hace **3 veces** por modelo, para ver si el modelo es consisten
 
 | Métrica | Qué mide |
 |---|---|
-| `cifras_inventadas` | Respuestas que terminan con cifras que no salen de los datos |
+| `cifras_inventadas` | Respuestas que terminan con cifras no verificadas. Es una cota: incluye cuentas correctas hechas sin la calculadora y falsos positivos del verificador, por eso se revisa a mano (ver la revisión de cifras) |
 | `pct_con_correccion` | Respuestas en que el verificador tuvo que pedir corrección |
 | `pct_revisiones_principal`, `pct_revisiones_estres` | Revisiones de `casos.yml` que se cumplen: herramientas usadas, argumentos (por ejemplo `ajuste_porcentaje=20`) y textos esperados |
 | `pct_explicacion_a_la_primera` | Explicaciones de `/explain` que pasan el verificador sin corrección |
@@ -132,7 +132,18 @@ python evaluacion_llm/correr.py --continuar <ejecucion> --modelos <modelo>
 
 Reemplaza sus respuestas, marca su run anterior en MLflow como `descartado` y
 regenera las hojas con todos los modelos (ids nuevos). Si las hojas ya tienen
-calificaciones, se niega a hacerlo. Otras opciones: `--casos`,
+calificaciones, se niega a hacerlo.
+
+Para calificar menos filas, se pueden regenerar las hojas solo con algunos
+modelos (por ejemplo, sin los que ya quedaron fuera por métricas automáticas) y
+con una fracción de las preguntas principales, elegidas al azar y las mismas para
+todos los modelos. Las pruebas de estrés van completas:
+
+```powershell
+python evaluacion_llm/correr.py --rehacer-hojas <ejecucion> --modelos <m1>,<m2>,... --fraccion-principal 0.5
+```
+
+Los modelos que no aparecen en las hojas quedan como "no se calificó a mano" en la decisión. Otras opciones: `--casos`,
 `--modelos`, `--repeticiones`, `--sin-explicaciones`, `--hilos` y
 `python evaluacion_llm/correr.py --help`.
 
@@ -176,8 +187,14 @@ abrir la carpeta privada ni el experimento de MLflow antes de terminar.
 2. Cada persona califica sin consultar la carpeta privada ni MLflow.
 3. Se juntan las hojas completas en `evaluacion_llm/hojas/<ejecucion>/` (o se
    indica otra carpeta con `--hojas`).
-4. `--revelar` revisa que no falte ninguna calificación, une las hojas con la
-   clave, aplica la regla de decisión y lo registra en MLflow.
+4. Quien corre la evaluación completa la **revisión de cifras**
+   (`revision_cifras.csv`, en la carpeta privada): una fila por cada respuesta con
+   cifras no verificadas, para clasificarla como `inventada` (no sale de los datos
+   o está mal), `sin_calculadora` (cuenta correcta hecha sin la herramienta) o
+   `falso_positivo` (el verificador se equivocó). El filtro eliminatorio cuenta
+   solo las `inventada`. Va en la carpeta privada porque dice qué modelo respondió.
+5. `--revelar` revisa que no falte ninguna calificación ni clasificación, une las
+   hojas con la clave, aplica la regla de decisión y lo registra en MLflow.
 
 ## Resultados en MLflow
 

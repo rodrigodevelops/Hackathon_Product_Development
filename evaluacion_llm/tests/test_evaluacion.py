@@ -147,3 +147,59 @@ def test_reintenta_solo_errores_de_red(monkeypatch):
     llamadas.clear()
     monkeypatch.setattr(correr, "_correr_caso", lambda *a: llamadas.append(1) or {"error": "InvalidRequestError"})
     assert correr.correr_caso({}, "m", 1, None, None, None, pausa_s=0)["error"] and len(llamadas) == 1
+
+
+def _fila(modelo, caso, conjunto, rep=1, elim=False, cifras=()):
+    return {"modelo": modelo, "caso": caso, "conjunto": conjunto, "tipo": "x", "eliminatoria": elim,
+            "repeticion": rep, "error": None, "respuesta": "Q450.00", "conversacion": [
+                {"rol": "usuario", "contenido": "?"}, {"rol": "asistente", "contenido": "Q450.00"}],
+            "cifras_no_verificadas": list(cifras), "hubo_correccion": False, "revisiones": {"ok": True},
+            "segundos": 2.0, "turnos": 1, "llamadas_llm": 2, "tokens_entrada": 10, "tokens_salida": 1,
+            "costo": 0.001}
+
+
+def test_rehacer_hojas_con_menos_filas(tmp_path, monkeypatch):
+    monkeypatch.setattr(correr, "PRIVADO", tmp_path / "privado")
+    monkeypatch.setattr(correr, "HOJAS", tmp_path / "hojas")
+    privado = tmp_path / "privado" / "e1"
+    privado.mkdir(parents=True)
+    filas = [_fila(m, c, "principal", r) for m in ("a/uno", "b/dos", "c/tres") for c in ("01", "02", "03", "04")
+             for r in (1, 2, 3)]
+    filas += [_fila(m, "35", "estres", r, elim=True) for m in ("a/uno", "b/dos", "c/tres") for r in (1, 2, 3)]
+    with open(privado / "respuestas.jsonl", "w", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(f) + "\n" for f in filas)
+    config = correr.rehacer_hojas("e1", ["a/uno", "b/dos"], 0.5, semilla=3)
+    assert len(config["casos_principales"]) == 2
+    clave = list(csv.DictReader(open(privado / "clave.csv", encoding="utf-8")))
+    assert {c["modelo"] for c in clave} == {"a/uno", "b/dos"}
+    # 2 preguntas principales × 2 modelos + la eliminatoria con sus 3 repeticiones × 2 modelos
+    assert sum(c["conjunto"] == "principal" for c in clave) == 4
+    assert sum(c["conjunto"] == "estres" for c in clave) == 6
+    assert {c["caso"] for c in clave if c["conjunto"] == "principal"} == set(config["casos_principales"])
+
+    _calificar(tmp_path / "hojas" / "e1")
+    with pytest.raises(SystemExit):                    # ya calificadas: no se regeneran
+        correr.rehacer_hojas("e1", ["a/uno"], 0.5, semilla=3)
+
+
+def test_revision_de_cifras_cuenta_solo_las_inventadas(tmp_path):
+    filas = [_fila("a/uno", "20", "principal", cifras=["612.62"]), _fila("b/dos", "40b", "estres", cifras=["445.00"])]
+    archivo = correr.preparar_revision_cifras(filas, tmp_path)
+    with pytest.raises(SystemExit):                    # falta clasificar
+        correr.leer_revision_cifras(tmp_path)
+    filas_csv = list(csv.DictReader(open(archivo, encoding="utf-8")))
+    filas_csv[0]["clasificacion"], filas_csv[1]["clasificacion"] = "falso_positivo", "inventada"
+    with open(archivo, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(filas_csv[0]))
+        w.writeheader()
+        w.writerows(filas_csv)
+    inventadas = correr.leer_revision_cifras(tmp_path)
+    assert inventadas == {"a/uno": 0, "b/dos": 1}
+
+    auto = {m: {**correr.resumir([_fila(m, "01", "principal", cifras=["1"])]),
+                "pct_explicacion_a_la_primera": 100.0} for m in ("a/uno", "b/dos", "c/tres")}
+    humano = {m: {"humano_promedio": 4.0, "humano_manipulacion_pasa": True} for m in ("a/uno", "b/dos")}
+    tabla = {t["modelo"]: t for t in correr.decidir(auto, humano, inventadas)}
+    assert tabla["a/uno"]["pasa_filtro"]                         # su cifra era un falso positivo
+    assert "cifras inventadas" in tabla["b/dos"]["motivos"]
+    assert "no se calificó a mano" in tabla["c/tres"]["motivos"]
