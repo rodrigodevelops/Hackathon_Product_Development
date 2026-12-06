@@ -1,0 +1,59 @@
+"""Llamadas a la API. La interfaz solo habla con la API (variable API_URL),
+nunca directo con Postgres ni con MLflow."""
+
+from __future__ import annotations
+
+import os
+
+import requests
+import streamlit as st
+
+API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
+# Los datos del MAGA cambian una vez al mes: 5 minutos de caché bastan y
+# evitan repetir consultas en cada clic.
+CACHE_S = 300
+
+
+class ErrorAPI(Exception):
+    """La API no respondió o respondió con error. El mensaje es para el usuario."""
+
+
+def _get(ruta: str, **params) -> dict | list:
+    try:
+        r = requests.get(f"{API_URL}{ruta}", params=params or None, timeout=30)
+    except requests.RequestException as e:
+        raise ErrorAPI(f"No se pudo conectar con la API ({type(e).__name__}).") from e
+    if r.status_code == 404:
+        raise ErrorAPI(r.json().get("detail", "No encontrado."))
+    if not r.ok:
+        raise ErrorAPI(f"La API respondió con error {r.status_code}.")
+    return r.json()
+
+
+def salud() -> tuple[bool, dict]:
+    """(True si la API está lista, detalle por servicio). Sin caché: es el estado actual."""
+    try:
+        r = requests.get(f"{API_URL}/health", timeout=5)
+        return r.ok, r.json()
+    except (requests.RequestException, ValueError):
+        return False, {}
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def productos() -> list[dict]:
+    return _get("/products")
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def precios(producto: str, desde: str | None = None) -> dict:
+    return _get(f"/prices/{producto}", **({"desde": desde} if desde else {}))
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def pronostico(producto: str, meses: int) -> dict:
+    return _get(f"/forecast/{producto}", meses=meses)
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def alertas(umbral: float, meses: int) -> dict:
+    return _get("/alerts", umbral=umbral, meses=meses)
