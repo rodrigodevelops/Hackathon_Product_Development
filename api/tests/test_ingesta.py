@@ -70,6 +70,9 @@ class AirflowFalso:
             self.ejecuciones[e["dag_run_id"]] = e
             return Respuesta(200, e)
         for run_id, e in self.ejecuciones.items():
+            if ruta == f"{base}/dagRuns/{run_id}" and metodo == "PATCH":
+                e["state"] = json["state"]
+                return Respuesta(200, e)
             if ruta == f"{base}/dagRuns/{run_id}":
                 return Respuesta(200, e)
             if ruta == f"{base}/dagRuns/{run_id}/taskInstances":
@@ -80,7 +83,10 @@ class AirflowFalso:
 
 
 @pytest.fixture
-def con_airflow():
+def con_airflow(monkeypatch):
+    # Sin clave por defecto, aunque el .env de quien corre las pruebas tenga INGEST_TOKEN.
+    monkeypatch.delenv("INGEST_TOKEN", raising=False)
+
     def _crear(falso: AirflowFalso, **kw):
         cliente = ClienteAirflow(url="http://airflow:8080", usuario=kw.get("usuario", ""),
                                  clave=kw.get("clave", ""), sesion=falso)
@@ -141,3 +147,37 @@ def test_ingest_errores(con_airflow):
     c = con_airflow(AirflowFalso())
     assert c.get("/ingest/no-existe").status_code == 404
     assert c.get("/ingest/..%2F..%2Fvariables").status_code in (404, 422)   # no se cuela otra ruta
+
+
+def test_cancelar_ingesta(con_airflow):
+    falso = AirflowFalso()
+    c = con_airflow(falso)
+    ejecucion = c.post("/ingest").json()["ejecucion"]
+    r = c.post(f"/ingest/{ejecucion}/cancel")
+    assert r.status_code == 200 and r.json()["estado"] == "fallida"
+    assert ("PATCH", f"/api/v2/dags/actualizar_datos/dagRuns/{ejecucion}") in falso.llamadas
+    # Ya terminó: no se toca (no se cambia un éxito por una falla).
+    assert c.post(f"/ingest/{ejecucion}/cancel").status_code == 409
+    assert c.post("/ingest/no-existe/cancel").status_code == 404
+    # Después de cancelar se puede lanzar otra.
+    assert c.post("/ingest").status_code == 202
+
+
+def test_clave_ingest_token(con_airflow, monkeypatch):
+    c = con_airflow(AirflowFalso())
+    monkeypatch.setenv("INGEST_TOKEN", "clave-larga-de-prueba")
+    r = c.post("/ingest")
+    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    assert c.post("/ingest", headers={"Authorization": "Bearer otra"}).status_code == 401
+    r = c.post("/ingest", headers={"Authorization": "Bearer clave-larga-de-prueba"})
+    assert r.status_code == 202
+    ejecucion = r.json()["ejecucion"]
+    # Consultar el avance no pide clave; cancelar sí.
+    assert c.get(f"/ingest/{ejecucion}").status_code == 200
+    assert c.post(f"/ingest/{ejecucion}/cancel").status_code == 401
+    assert c.post(f"/ingest/{ejecucion}/cancel",
+                  headers={"Authorization": "Bearer clave-larga-de-prueba"}).status_code == 200
+
+
+def test_sin_clave_configurada_no_pide_clave(con_airflow):
+    assert con_airflow(AirflowFalso()).post("/ingest").status_code == 202

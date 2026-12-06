@@ -95,8 +95,13 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
 - `POST /ingest` dispara el DAG `actualizar_datos` de Airflow y responde enseguida
   (202) con la `ejecucion` y el `estado` de cada tarea. Si ya hay una ejecución en
   cola o en curso, devuelve esa (200, `ya_en_curso: true`) y no lanza otra.
-  `GET /ingest/{ejecucion}` da el avance. La API se autentica en Airflow con un
-  token que pide a `/auth/token`; si Airflow no responde, responde 503.
+  `GET /ingest/{ejecucion}` da el avance y `POST /ingest/{ejecucion}/cancel`
+  cancela una ejecución en cola o en curso (409 si ya terminó). La API se
+  autentica en Airflow con un token que pide a `/auth/token`; si Airflow no
+  responde, responde 503.
+- Si `INGEST_TOKEN` tiene valor, lanzar y cancelar la ingesta exigen la cabecera
+  `Authorization: Bearer <INGEST_TOKEN>` (401 si falta o no coincide). Consultar
+  el avance no pide clave.
 
 ## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
 

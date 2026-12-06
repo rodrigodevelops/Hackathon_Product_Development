@@ -19,6 +19,10 @@ class ErrorAPI(Exception):
     """La API no respondió o respondió con error. El mensaje es para el usuario."""
 
 
+class ClaveRequerida(ErrorAPI):
+    """La API pide la clave para actualizar datos (INGEST_TOKEN) y falta o no es correcta."""
+
+
 def _get(ruta: str, **params) -> dict | list:
     try:
         r = requests.get(f"{API_URL}{ruta}", params=params or None, timeout=30)
@@ -60,12 +64,15 @@ def alertas(umbral: float, meses: int) -> dict:
     return _get("/alerts", umbral=umbral, meses=meses)
 
 
-def _post(ruta: str, cuerpo: dict, timeout: int = 90) -> dict:
+def _post(ruta: str, cuerpo: dict, timeout: int = 90, clave: str | None = None) -> dict:
+    cabeceras = {"Authorization": f"Bearer {clave}"} if clave else None
     try:
-        r = requests.post(f"{API_URL}{ruta}", json=cuerpo, timeout=timeout)
+        r = requests.post(f"{API_URL}{ruta}", json=cuerpo, timeout=timeout, headers=cabeceras)
     except requests.RequestException as e:
         raise ErrorAPI(f"No se pudo conectar con la API ({type(e).__name__}).") from e
-    if r.status_code in (404, 503):
+    if r.status_code == 401:
+        raise ClaveRequerida(r.json().get("detail", "Falta la clave."))
+    if r.status_code in (404, 409, 503):
         raise ErrorAPI(r.json().get("detail", "El servicio no está disponible."))
     if not r.ok:
         raise ErrorAPI(f"La API respondió con error {r.status_code}.")
@@ -109,9 +116,13 @@ def costo_menu(items: tuple[tuple[str, float], ...], meses: int, escenario: str 
                            "meses": meses, **_parametros(escenario, ajuste, duracion, desde)})
 
 
-def ingestar() -> dict:
+def ingestar(clave: str | None = None) -> dict:
     """Dispara la ingesta en Airflow. Sin caché: cada clic es una petición nueva."""
-    return _post("/ingest", {}, timeout=30)
+    return _post("/ingest", {}, timeout=60, clave=clave)
+
+
+def cancelar_ingesta(ejecucion: str, clave: str | None = None) -> dict:
+    return _post(f"/ingest/{quote(ejecucion, safe='')}/cancel", {}, timeout=60, clave=clave)
 
 
 def estado_ingesta(ejecucion: str) -> dict:

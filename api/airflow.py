@@ -35,6 +35,10 @@ class EjecucionNoEncontrada(Exception):
     """No existe esa ejecución del DAG."""
 
 
+class EjecucionTerminada(Exception):
+    """La ejecución ya terminó: no hay nada que cancelar."""
+
+
 class ClienteAirflow:
     def __init__(self, url: str | None = None, usuario: str | None = None, clave: str | None = None,
                  sesion: requests.Session | None = None) -> None:
@@ -131,8 +135,21 @@ class ClienteAirflow:
             "note": "Disparado desde la API de PrecioAlerta GT (POST /ingest)"})
         return self._a_ingesta(self._json(r, "lanzar la ingesta"))
 
-    def estado(self, run_id: str) -> Ingesta:
+    def _ejecucion(self, run_id: str) -> dict:
         r = self._llamar("GET", f"/dags/{DAG}/dagRuns/{quote(run_id, safe='')}")
         if r.status_code == 404:
             raise EjecucionNoEncontrada(f"No existe la ejecución '{run_id}' de la ingesta")
-        return self._a_ingesta(self._json(r, "leer la ejecución"))
+        return self._json(r, "leer la ejecución")
+
+    def estado(self, run_id: str) -> Ingesta:
+        return self._a_ingesta(self._ejecucion(run_id))
+
+    def cancelar(self, run_id: str) -> Ingesta:
+        """Marca como fallida una ejecución en cola o en curso: Airflow detiene sus tareas
+        y se puede lanzar otra. Una ejecución terminada no se toca (no se cambia un
+        éxito por una falla)."""
+        if self._ejecucion(run_id)["state"] not in ("queued", "running"):
+            raise EjecucionTerminada(f"La ejecución '{run_id}' ya terminó")
+        r = self._llamar("PATCH", f"/dags/{DAG}/dagRuns/{quote(run_id, safe='')}",
+                         json={"state": "failed", "note": "Cancelada desde la API de PrecioAlerta GT"})
+        return self._a_ingesta(self._json(r, "cancelar la ingesta"))

@@ -83,3 +83,29 @@ def test_estado_ingesta_codifica_la_ejecucion(monkeypatch):
     cliente.estado_ingesta("scheduled__2026-12-10T12:00:00+00:00")
     # ":" y "+" van codificados para que el id llegue completo a la API.
     assert pedidas[0].endswith("/ingest/scheduled__2026-12-10T12%3A00%3A00%2B00%3A00")
+
+
+def test_clave_de_ingesta(monkeypatch):
+    import pytest
+
+    import cliente
+
+    class R:
+        def __init__(self, codigo):
+            self.status_code, self.ok = codigo, codigo < 400
+
+        def json(self):
+            return {"detail": "Falta la clave para actualizar los datos o no es correcta"}
+
+    enviadas = []
+
+    def post(url, json=None, timeout=None, headers=None):
+        enviadas.append(headers)
+        return R(401)
+
+    monkeypatch.setattr(cliente.requests, "post", post)
+    with pytest.raises(cliente.ClaveRequerida):
+        cliente.ingestar()
+    with pytest.raises(cliente.ClaveRequerida):
+        cliente.cancelar_ingesta("api__20261206T150000", clave="secreta")
+    assert enviadas == [None, {"Authorization": "Bearer secreta"}]

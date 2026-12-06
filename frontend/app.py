@@ -29,6 +29,8 @@ def mostrar_ingesta(d: dict, aviso: str | None = None) -> None:
         st.caption(f":material/wifi_off: {aviso}")
     if d["estado"] == "exitosa":
         st.success("Datos actualizados.", icon=":material/check_circle:")
+    elif d["estado"] == "fallida" and st.session_state.get("ingesta_cancelada") == d["ejecucion"]:
+        st.warning("Actualización cancelada. Puedes lanzar otra.", icon=":material/stop_circle:")
     elif d["estado"] == "fallida":
         st.error("La actualización falló. Revisa el detalle en Airflow.", icon=":material/error:")
     else:
@@ -55,6 +57,25 @@ def seguir_ingesta() -> None:
             st.cache_data.clear()
         st.rerun()
     mostrar_ingesta(d)
+    # Por si queda trabada (por ejemplo, esperando 30 minutos para reintentar con el MAGA).
+    if st.button("Cancelar actualización", icon=":material/stop_circle:", width="stretch"):
+        try:
+            d = cliente.cancelar_ingesta(d["ejecucion"], st.session_state.get("clave_ingesta") or None)
+            st.session_state.ingesta_estado = d
+            st.session_state.ingesta_cancelada = d["ejecucion"]
+        except cliente.ClaveRequerida:
+            pedir_clave()
+        except cliente.ErrorAPI as e:
+            st.session_state.ingesta_aviso = ("error", str(e))
+        st.rerun()
+
+
+def pedir_clave() -> None:
+    """La API exige INGEST_TOKEN: se muestra el campo de la clave en la siguiente vuelta."""
+    texto = ("La clave no es correcta." if st.session_state.get("clave_ingesta")
+             else "Esta instalación pide una clave para actualizar los datos.")
+    st.session_state.pide_clave = True
+    st.session_state.ingesta_aviso = ("warning", texto)
 
 
 st.set_page_config(page_title="PrecioAlerta GT", page_icon="🌽", layout="wide")
@@ -83,14 +104,23 @@ with st.sidebar:
     with st.expander("Actualizar datos", icon=":material/cloud_sync:"):
         st.caption("Busca los precios más recientes del MAGA, el clima y los eventos, "
                    "y vuelve a entrenar el modelo. Tarda unos minutos.")
+        if aviso := st.session_state.pop("ingesta_aviso", None):
+            getattr(st, aviso[0])(aviso[1], icon=":material/key:" if aviso[0] == "warning"
+                                  else ":material/error:")
+        if st.session_state.get("pide_clave"):
+            # Solo en la sesión del navegador; nunca se guarda en el .env del frontend.
+            st.text_input("Clave para actualizar datos", type="password", key="clave_ingesta")
         if st.button("Buscar datos nuevos", icon=":material/download:", width="stretch"):
             try:
-                ingesta = cliente.ingestar()
+                ingesta = cliente.ingestar(st.session_state.get("clave_ingesta") or None)
                 st.session_state.ingesta = ingesta["ejecucion"]
                 st.session_state.ingesta_estado = ingesta
                 if ingesta["ya_en_curso"]:
                     st.info("Ya había una actualización en curso; se muestra su avance.",
                             icon=":material/info:")
+            except cliente.ClaveRequerida:
+                pedir_clave()
+                st.rerun()
             except cliente.ErrorAPI as e:
                 st.error(str(e), icon=":material/error:")
         estado = st.session_state.get("ingesta_estado")

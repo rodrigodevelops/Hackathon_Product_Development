@@ -45,6 +45,7 @@ esqueleto que funciona: reemplaza el contenido, no la estructura.
 | `OPENROUTER_MODEL` | del `.env` | Modelo de lenguaje por defecto |
 | `AIRFLOW_URL` | `http://airflow-apiserver:8080` | `POST /ingest` dispara el DAG `actualizar_datos` |
 | `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | del `.env` (vacíos por defecto) | Pedir el token de Airflow; vacíos = modo sin inicio de sesión |
+| `INGEST_TOKEN` | del `.env` (vacía por defecto) | Clave para lanzar o cancelar la ingesta; vacía = sin clave |
 
 La interfaz recibe solo `API_URL=http://api:8000`.
 
