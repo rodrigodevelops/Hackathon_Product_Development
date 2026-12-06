@@ -1,0 +1,21 @@
+id,grupo,mercado,producto,medida,desde,hasta,meses,faltan,hueco_max,meses_10a,faltan_10a,hueco_max_10a,ceros,negativos,meses_duplicados,picos,saltos,racha_igual_10a,anios_historia,volatilidad,puntaje,razon
+limon-persa,Frutas,La Terminal,"Limón Persa, mediano",Millar (110 kg),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,1,28.6,0.593,0.881,Activa en ingest/productos.yml
+naranja-valencia,Frutas,La Terminal,"Naranja Valencia, mediana, de primera de origen hondureño",Ciento (23.9 kg),1998-01,2026-07,340,3,1,120,0,0,0,0,0,0,0,2,28.6,0.373,0.744,Consumo básico
+platano-maduro,Frutas,La Terminal,"Plátano maduro, grande",Ciento (29 kg),1999-06,2026-07,326,0,0,120,0,0,0,0,0,0,0,3,27.2,0.288,0.449,Consumo básico
+arroz,Granos básicos,La Terminal,"Arroz oro, blanco de primera",Quintal,1998-03,2026-07,341,0,0,120,0,0,0,0,0,0,0,17,28.4,0.159,0.335,Activa en ingest/productos.yml
+frijol-negro,Granos básicos,La Terminal,"Frijol negro, de primera",Quintal,1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,6,28.6,0.258,0.562,Activa en ingest/productos.yml
+frijol-rojo,Granos básicos,La Terminal,"Frijol rojo, de primera",Quintal,1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,6,28.6,0.272,0.585,Activa en ingest/productos.yml
+maiz-blanco,Granos básicos,La Terminal,"Maíz blanco, de primera",Quintal,1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,2,28.6,0.242,0.528,Activa en ingest/productos.yml
+ajo-blanco,Hierbas y especias,La Terminal,"Ajo blanco, mediano, de primera",Mazo (20 trenzas),1998-01,2026-07,250,93,93,120,0,0,0,0,0,0,0,5,28.6,0.387,0.767,Mejor puntaje de su grupo (Hierbas y especias)
+robalo-entero,Pescados y mariscos,La Terminal,"Róbalo entero, revuelto",Quintal,2012-01,2026-07,173,2,1,119,1,1,0,0,0,0,0,5,14.6,0.252,0.233,Mejor puntaje de su grupo (Pescados y mariscos)
+apio,Vegetales,La Terminal,"Apio mediano, de primera",Docena,1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,2,28.6,0.706,0.915,Puntaje entre los más altos
+arveja-china,Vegetales,La Terminal,"Arveja china, revuelta, de primera",Costal (40 lb),1998-03,2026-07,327,14,4,117,3,3,0,0,0,0,1,11,28.4,0.56,0.767,Puntaje entre los más altos
+cebolla-seca,Vegetales,La Terminal,"Cebolla seca, blanca, mediana, de segunda, importada",Quintal,2013-10,2026-07,153,1,1,120,0,0,0,0,99,0,0,3,12.8,0.356,0.341,Consumo básico
+chile-pimiento,Vegetales,La Terminal,"Chile Pimiento, grande, de primera",Caja (90 -100 unidades),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,1,1,28.6,0.349,0.688,Consumo básico
+coliflor,Vegetales,La Terminal,"Coliflor mediana, de primera",Red (13 - 15 unidades),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,1,28.6,0.431,0.812,Puntaje entre los más altos
+guisquil,Vegetales,La Terminal,"Güisquil mediano, de primera",Ciento (40.2 kg),2000-01,2026-07,319,0,0,120,0,0,0,0,0,0,4,1,26.6,0.682,0.71,Activa en ingest/productos.yml
+papa,Vegetales,La Terminal,"Papa Loman, lavada, grande, de primera",Quintal,1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,1,28.6,0.351,0.699,Activa en ingest/productos.yml
+pepino,Vegetales,La Terminal,"Pepino mediano, de primera",Caja (50 - 60 unidades),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,1,28.6,0.425,0.801,Puntaje entre los más altos
+repollo,Vegetales,La Terminal,"Repollo blanco, mediano, de primera",Red (12 - 15 unidades) (27 kg),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,2,28.6,0.69,0.903,Activa en ingest/productos.yml
+tomate,Vegetales,La Terminal,"Tomate de cocina, mediano, de primera",Caja (45 - 50 lb),2001-01,2026-07,307,0,0,120,0,0,0,0,0,0,2,1,25.6,0.41,0.568,Activa en ingest/productos.yml
+zanahoria,Vegetales,La Terminal,"Zanahoria mediana, de primera",Red (7 - 8 docenas) (13.92 kg),1998-01,2026-07,343,0,0,120,0,0,0,0,0,0,0,3,28.6,0.46,0.835,Activa en ingest/productos.yml
