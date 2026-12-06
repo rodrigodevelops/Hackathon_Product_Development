@@ -15,3 +15,8 @@ __pycache__/
 # MLflow local
 mlruns/
 mlartifacts/
+
+# Modelado: dataset generado por modelado/features.py (se versiona con DVC, ver modelado/README.md)
+# y descargas que usa cuando no existe data/procesado/.
+data/modelo/
+data/cache/
