@@ -125,10 +125,31 @@ def test_menu_con_escenario(cliente):
 def test_herramienta_simular_escenario():
     h = Herramientas(RepoEscenarios(), SinChampion())
     d = json.loads(h.simular_escenario("papa", "bloqueos-2023"))
-    assert d["impacto"][0] == 0.5 and d["evento"] == "Bloqueos" and "modelo" not in d
+    assert d["impacto_porcentaje"][0] == 50.0 and d["evento"] == "Bloqueos" and "modelo" not in d
     # Lleva los precios con el escenario, no solo el cambio.
     assert d["pronostico_con_escenario"][0]["precio"] == 150.0
     assert d["pronostico_normal"][0]["precio"] == 100.0
     assert "error" in json.loads(h.simular_escenario("papa", "no-existe"))
     assert "error" in json.loads(h.simular_escenario("papa", "personalizado"))   # falta ajuste
     assert [e["id"] for e in json.loads(h.listar_escenarios())] == ["antiguo-2010", "bloqueos-2023"]
+
+
+def test_herramienta_recibe_porcentajes_y_explica_errores():
+    h = Herramientas(RepoEscenarios(), SinChampion())
+    # El LLM manda 20 (como lo dice el usuario), no 0.20.
+    d = json.loads(h.simular_escenario("papa", "personalizado", ajuste_porcentaje=20, duracion=1))
+    assert d["impacto_porcentaje"][:2] == [20.0, 0.0]
+    assert d["pronostico_con_escenario"][0]["precio"] == 120.0
+    d = json.loads(h.simular_escenario("papa", "personalizado", ajuste_porcentaje=500, desde=9))
+    assert "ajuste_porcentaje debe estar entre -90 y 300 (recibí 500)" in d["error"]
+    assert "desde debe estar entre 1 y 6" in d["error"]
+
+
+def test_alertas_con_umbral_en_porcentaje():
+    from api.tests.test_datos import ConChampion, RepoFalso
+    h = Herramientas(RepoFalso(), ConChampion())
+    d = json.loads(h.consultar_alertas(umbral_porcentaje=10, meses=2))
+    # Con la fracción, un "10" se recortaba a 100 % y no salía ninguna alerta.
+    assert d["umbral_porcentaje"] == 10 and d["alertas"]
+    assert d["alertas"][0]["cambio_porcentaje"] >= 10 and "cambio" not in d["alertas"][0]
+    assert "umbral_porcentaje debe estar entre 1 y 100" in json.loads(h.consultar_alertas(umbral_porcentaje=0.1))["error"]

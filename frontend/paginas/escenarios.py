@@ -74,7 +74,7 @@ st.subheader("Efecto en cada producto")
 sel = st.dataframe(
     tabla.drop(columns=["id", "_orden"]), hide_index=True, width="stretch",
     on_select="rerun", selection_mode="single-row", key="tabla_escenario",
-    column_config={c: st.column_config.NumberColumn(format="Q%.2f")
+    column_config={c: st.column_config.NumberColumn(format="Q%,.2f")
                    for c in ["Precio normal", "Con el escenario"]})
 st.caption("Selecciona un producto para ver su gráfica. Las verduras cambian mucho de un año a otro: "
            "el mismo evento podría tener otro efecto.")

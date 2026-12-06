@@ -12,7 +12,6 @@ from datetime import date
 from langchain_core.tools import StructuredTool
 
 from contracts.esquemas import SolicitudEscenario
-from pydantic import ValidationError
 
 from api import escenarios, servicios
 from api.db import Repositorio
@@ -44,6 +43,14 @@ def tipo_de_pronostico(modelo: str) -> str:
     if modelo == "ingenuo":
         return "simple: repite el último precio real; el rango muestra cuánto suele variar"
     return "modelo entrenado con la historia de precios; el rango es su intervalo de confianza"
+
+
+def _fuera_de_rango(**valores: tuple[float, float, float]) -> str:
+    """Mensaje corto en español con los parámetros fuera de rango ('' si todo está bien),
+    para que el LLM corrija la llamada en el siguiente paso."""
+    return "; ".join(f"{nombre} debe estar entre {minimo:g} y {maximo:g} (recibí {valor:g})"
+                     for nombre, (valor, minimo, maximo) in valores.items()
+                     if not minimo <= valor <= maximo)
 
 
 class Herramientas:
@@ -95,12 +102,20 @@ class Herramientas:
         datos["tipo_de_pronostico"] = tipo_de_pronostico(p.modelo)
         return self._registrar("consultar_pronostico", datos)
 
-    def consultar_alertas(self, umbral: float = 0.10, meses: int = 3) -> str:
-        """Productos cuyo precio esperado sube al menos 'umbral' (0.10 = 10 %) en los
-        próximos 'meses' (1 a 6), ordenados de mayor a menor alza."""
-        a = servicios.alertas(self.repo, self.modelo, max(0.01, min(1.0, umbral)),
-                              max(1, min(6, meses)))
-        return self._registrar("consultar_alertas", a.model_dump())
+    def consultar_alertas(self, umbral_porcentaje: float = 10, meses: int = 3) -> str:
+        """Productos cuyo precio esperado sube al menos 'umbral_porcentaje' en los próximos
+        'meses', ordenados de mayor a menor alza. umbral_porcentaje: en porcentaje, de 1 a 100
+        (10 = alza de 10 % o más). meses: de 1 a 6."""
+        # En porcentaje porque así habla el usuario. Antes era una fracción (0.10) y un
+        # "10" se recortaba en silencio a 100 %: respondía que no había alzas.
+        errores = _fuera_de_rango(umbral_porcentaje=(umbral_porcentaje, 1, 100), meses=(meses, 1, 6))
+        if errores:
+            return self._registrar("consultar_alertas", {"error": errores})
+        a = servicios.alertas(self.repo, self.modelo, umbral_porcentaje / 100, int(meses))
+        return self._registrar("consultar_alertas", {
+            "umbral_porcentaje": umbral_porcentaje, "meses": a.meses,
+            "alertas": [{**x.model_dump(exclude={"cambio", "modelo"}),
+                         "cambio_porcentaje": round(x.cambio * 100, 1)} for x in a.alertas]})
 
     def listar_escenarios(self) -> str:
         """Eventos pasados que se pueden simular (bloqueos, tormentas, COVID...), con su id.
@@ -109,20 +124,31 @@ class Herramientas:
                                [e.model_dump(include={"id", "nombre", "inicio", "fin"})
                                 for e in escenarios.listar(self.repo)])
 
-    def simular_escenario(self, producto: str, escenario: str, ajuste: float | None = None,
+    def simular_escenario(self, producto: str, escenario: str, ajuste_porcentaje: float | None = None,
                           duracion: int = 2, desde: int = 1) -> str:
         """Pronóstico de un producto si se repitiera un evento pasado, junto al normal.
-        escenario: id de listar_escenarios, o 'personalizado' con ajuste (0.20 = 20 % más caro)
-        y duracion en meses. desde: mes del pronóstico en que empieza (1 a 6)."""
+        escenario: id de listar_escenarios, o 'personalizado'. Solo para 'personalizado':
+        ajuste_porcentaje en porcentaje, de -90 a 300 (20 = 20 % más caro, -10 = 10 % más
+        barato) y duracion en meses (1 a 6). desde: mes del pronóstico en que empieza (1 a 6)."""
+        if escenario == escenarios.PERSONALIZADO and ajuste_porcentaje is None:
+            return self._registrar("simular_escenario", {
+                "error": "El escenario 'personalizado' necesita ajuste_porcentaje, por ejemplo 20 "
+                         "para 20 % más caro"})
+        errores = _fuera_de_rango(
+            duracion=(duracion, 1, 6), desde=(desde, 1, 6),
+            **({"ajuste_porcentaje": (ajuste_porcentaje, -90, 300)} if ajuste_porcentaje is not None else {}))
+        if errores:
+            return self._registrar("simular_escenario", {"error": errores})
         try:
             r = escenarios.simular(self.repo, self.modelo, SolicitudEscenario(
-                escenario=escenario, productos=[producto], ajuste=ajuste, duracion=duracion,
-                desde=desde))
-        except (servicios.NoEncontrado, ValidationError) as e:
+                escenario=escenario, productos=[producto], duracion=int(duracion), desde=int(desde),
+                ajuste=ajuste_porcentaje / 100 if ajuste_porcentaje is not None else None))
+        except servicios.NoEncontrado as e:
             return self._registrar("simular_escenario", {"error": str(e)})
         p = r.productos[0]
         datos = {"producto": p.producto, "unidad": p.unidad, "evento": r.escenario.nombre,
-                 "metodo": r.metodo, "con_datos": p.con_datos, "impacto": p.impacto,
+                 "metodo": r.metodo, "con_datos": p.con_datos,
+                 "impacto_porcentaje": [round(i * 100, 1) for i in p.impacto],
                  "pronostico_normal": [x.model_dump() for x in p.base],
                  "pronostico_con_escenario": [x.model_dump() for x in p.escenario],
                  "tipo_de_pronostico": tipo_de_pronostico(p.modelo)}

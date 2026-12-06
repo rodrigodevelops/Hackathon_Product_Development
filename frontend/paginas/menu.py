@@ -100,5 +100,5 @@ st.dataframe(
         "Cambio": porcentaje(l["costos"][-1]["costo"] / l["costo_actual"] - 1),
     } for l in d["lineas"]]),
     hide_index=True, width="stretch",
-    column_config={c: st.column_config.NumberColumn(format="Q%.2f")
+    column_config={c: st.column_config.NumberColumn(format="Q%,.2f")
                    for c in ["Precio real", "Costo real", col_final]})
