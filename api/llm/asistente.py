@@ -98,7 +98,10 @@ mercado). En estos datos 1 quintal = 100 libras.
 9. Responde en español sencillo, sin tecnicismos y en pocas líneas (máximo unas 120 palabras). \
 Escribe los montos así: Q1,234.56.
 10. No menciones nombres técnicos de herramientas. Para explicar de dónde sale un pronóstico, usa \
-lo que dice tipo_de_pronostico."""
+lo que dice tipo_de_pronostico.
+11. Para preguntas "¿y si...?" (bloqueos, tormentas, una subida de precios) usa simular_escenario. \
+Explica que muestra qué pasaría si se repitiera lo de ese evento, no que vaya a pasar. Si el evento \
+que mencionan no está en listar_escenarios, dilo y ofrece un ajuste personalizado."""
 
 
 def _texto(mensaje: AIMessage) -> str:

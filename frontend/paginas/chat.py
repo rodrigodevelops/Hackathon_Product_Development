@@ -9,6 +9,7 @@ EJEMPLOS = [
     "¿Qué productos van a subir más en los próximos meses?",
     "¿Cuánto cuestan 5 quintales de arroz según el pronóstico?",
     "¿El precio del tomate viene subiendo o bajando?",
+    "¿Qué pasaría con la papa si hay bloqueos como en 2023?",
 ]
 # Nombres para el usuario de las herramientas que usó el asistente.
 FUENTES = {
@@ -16,6 +17,8 @@ FUENTES = {
     "consultar_historial": "precios reales del MAGA",
     "consultar_pronostico": "pronóstico",
     "consultar_alertas": "alertas de alza",
+    "listar_escenarios": "eventos pasados",
+    "simular_escenario": "simulador de escenarios",
     "calcular": "calculadora",
 }
 

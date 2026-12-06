@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from api.routers import datos, llm
+from api.routers import datos, escenarios, llm
 
 # En tu máquina lee el .env de la raíz del repo. Dentro de Docker no hay .env
 # (lo excluye .dockerignore) y las variables las pone docker-compose.yml.
@@ -26,10 +26,11 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 app = FastAPI(
     title="PrecioAlerta GT",
     description="Pronóstico de precios de alimentos básicos en Guatemala.",
-    version="0.3.0",
+    version="0.4.0",
 )
 app.include_router(datos.router)
 app.include_router(llm.router)
+app.include_router(escenarios.router)
 
 
 @app.exception_handler(psycopg.OperationalError)

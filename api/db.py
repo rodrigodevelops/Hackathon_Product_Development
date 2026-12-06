@@ -22,6 +22,16 @@ class InfoProducto:
     meses_con_dato: int
 
 
+@dataclass(frozen=True)
+class Evento:
+    id: str
+    nombre: str
+    tipo: str
+    descripcion: str | None
+    inicio: date
+    fin: date
+
+
 _SELECT_PRODUCTO = """
     SELECT p.id, p.producto AS nombre, p.grupo, p.mercado, p.medida AS unidad,
            p.activo, u.ultimo_dato, u.meses_con_dato
@@ -65,3 +75,10 @@ class Repositorio:
         with self._conectar() as con:
             filas = con.execute(sql + " ORDER BY fecha", params).fetchall()
         return [(f["fecha"], float(f["precio"])) for f in filas]
+
+    def eventos(self) -> list[Evento]:
+        """Eventos que alteraron los precios (tabla eventos, cargada de ingest/eventos.yml)."""
+        with self._conectar() as con:
+            filas = con.execute("SELECT id, nombre, tipo, descripcion, inicio, fin "
+                                "FROM eventos ORDER BY inicio").fetchall()
+        return [Evento(**f) for f in filas]

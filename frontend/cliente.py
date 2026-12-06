@@ -80,3 +80,29 @@ def explicar(producto: str, meses: int) -> dict:
 def chat(mensajes: list[dict]) -> dict:
     """Sin caché: cada pregunta es nueva. mensajes: [{'rol', 'contenido'}, ...]."""
     return _post("/chat", {"mensajes": mensajes[-20:]}, timeout=120)
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def escenarios() -> list[dict]:
+    return _get("/scenarios")
+
+
+def _parametros(escenario: str | None, ajuste: float | None, duracion: int, desde: int) -> dict:
+    if not escenario:
+        return {}
+    return {"escenario": escenario, "desde": desde,
+            **({"ajuste": ajuste, "duracion": duracion} if escenario == "personalizado" else {})}
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def simular(escenario: str, ajuste: float | None = None, duracion: int = 2, desde: int = 1) -> dict:
+    """Pronóstico de todos los productos con el escenario, junto al normal (6 meses)."""
+    return _post("/scenario", {"meses": 6, **_parametros(escenario, ajuste, duracion, desde)})
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def costo_menu(items: tuple[tuple[str, float], ...], meses: int, escenario: str | None = None,
+               ajuste: float | None = None, duracion: int = 2, desde: int = 1) -> dict:
+    """items: ((producto, cantidad), ...) — tupla para que sirva de clave de caché."""
+    return _post("/menu", {"items": [{"producto": p, "cantidad": q} for p, q in items],
+                           "meses": meses, **_parametros(escenario, ajuste, duracion, desde)})

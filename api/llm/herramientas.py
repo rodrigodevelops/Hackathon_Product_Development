@@ -11,7 +11,10 @@ from datetime import date
 
 from langchain_core.tools import StructuredTool
 
-from api import servicios
+from contracts.esquemas import SolicitudEscenario
+from pydantic import ValidationError
+
+from api import escenarios, servicios
 from api.db import Repositorio
 from api.modelo import Pronosticador
 
@@ -99,6 +102,32 @@ class Herramientas:
                               max(1, min(6, meses)))
         return self._registrar("consultar_alertas", a.model_dump())
 
+    def listar_escenarios(self) -> str:
+        """Eventos pasados que se pueden simular (bloqueos, tormentas, COVID...), con su id.
+        Además existe el escenario 'personalizado' (un ajuste de precio que da el usuario)."""
+        return self._registrar("listar_escenarios",
+                               [e.model_dump(include={"id", "nombre", "inicio", "fin"})
+                                for e in escenarios.listar(self.repo)])
+
+    def simular_escenario(self, producto: str, escenario: str, ajuste: float | None = None,
+                          duracion: int = 2, desde: int = 1) -> str:
+        """Pronóstico de un producto si se repitiera un evento pasado, junto al normal.
+        escenario: id de listar_escenarios, o 'personalizado' con ajuste (0.20 = 20 % más caro)
+        y duracion en meses. desde: mes del pronóstico en que empieza (1 a 6)."""
+        try:
+            r = escenarios.simular(self.repo, self.modelo, SolicitudEscenario(
+                escenario=escenario, productos=[producto], ajuste=ajuste, duracion=duracion,
+                desde=desde))
+        except (servicios.NoEncontrado, ValidationError) as e:
+            return self._registrar("simular_escenario", {"error": str(e)})
+        p = r.productos[0]
+        datos = {"producto": p.producto, "unidad": p.unidad, "evento": r.escenario.nombre,
+                 "metodo": r.metodo, "con_datos": p.con_datos, "impacto": p.impacto,
+                 "pronostico_normal": [x.model_dump() for x in p.base],
+                 "pronostico_con_escenario": [x.model_dump() for x in p.escenario],
+                 "tipo_de_pronostico": tipo_de_pronostico(p.modelo)}
+        return self._registrar("simular_escenario", datos)
+
     def calcular(self, expresion: str) -> str:
         """Calcula una operación aritmética, por ejemplo '5 * 450' o '(115.94 / 100.15 - 1) * 100'.
         Úsala para toda cuenta (totales, cambios porcentuales, presupuestos): no calcules de memoria."""
@@ -110,4 +139,4 @@ class Herramientas:
     def como_langchain(self) -> list[StructuredTool]:
         return [StructuredTool.from_function(f) for f in (
             self.listar_productos, self.consultar_historial, self.consultar_pronostico,
-            self.consultar_alertas, self.calcular)]
+            self.consultar_alertas, self.listar_escenarios, self.simular_escenario, self.calcular)]

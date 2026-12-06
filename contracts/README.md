@@ -79,6 +79,19 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
   la `respuesta`, las `herramientas_usadas` y las `cifras_no_verificadas` (cifras
   de la respuesta que no salen de los datos; normalmente vacío). Sin
   `OPENROUTER_API_KEY` responde 503.
+- `GET /scenarios` lista los eventos de la tabla `eventos` que se pueden simular.
+  Además existe el escenario `personalizado`, con un `ajuste` (0.20 = 20 % más
+  caro) que dura `duracion` meses.
+- `POST /scenario` devuelve, por producto, el pronóstico normal (`base`) y el
+  pronóstico con el escenario (`escenario`), con el `impacto` mes a mes. Para un
+  evento se mide cuánto se apartó cada precio de lo normal para esa época del año
+  durante el evento y el mes siguiente, y ese desvío se aplica al pronóstico desde
+  el mes `desde`. Si no hay precios del producto en el evento, `con_datos` es
+  `false` y el escenario no lo cambia.
+- `POST /menu` recibe `items` (`producto` y `cantidad` en la unidad del MAGA) y,
+  opcionalmente, un escenario con los mismos campos. Devuelve el costo con los
+  últimos precios reales y el costo esperado por mes; el rango total suma los
+  extremos de cada producto.
 
 ## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
 
