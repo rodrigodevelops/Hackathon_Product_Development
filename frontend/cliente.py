@@ -57,3 +57,26 @@ def pronostico(producto: str, meses: int) -> dict:
 @st.cache_data(ttl=CACHE_S, show_spinner=False)
 def alertas(umbral: float, meses: int) -> dict:
     return _get("/alerts", umbral=umbral, meses=meses)
+
+
+def _post(ruta: str, cuerpo: dict, timeout: int = 90) -> dict:
+    try:
+        r = requests.post(f"{API_URL}{ruta}", json=cuerpo, timeout=timeout)
+    except requests.RequestException as e:
+        raise ErrorAPI(f"No se pudo conectar con la API ({type(e).__name__}).") from e
+    if r.status_code in (404, 503):
+        raise ErrorAPI(r.json().get("detail", "El servicio no está disponible."))
+    if not r.ok:
+        raise ErrorAPI(f"La API respondió con error {r.status_code}.")
+    return r.json()
+
+
+@st.cache_data(ttl=CACHE_S, show_spinner=False)
+def explicar(producto: str, meses: int) -> dict:
+    """Explicación del pronóstico con el LLM (o con plantilla si no hay LLM)."""
+    return _post("/explain", {"producto": producto, "meses": meses})
+
+
+def chat(mensajes: list[dict]) -> dict:
+    """Sin caché: cada pregunta es nueva. mensajes: [{'rol', 'contenido'}, ...]."""
+    return _post("/chat", {"mensajes": mensajes[-20:]}, timeout=120)

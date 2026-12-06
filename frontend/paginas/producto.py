@@ -56,6 +56,32 @@ m2.metric(f"Esperado en {mes_largo(final['mes'])}", quetzales(final["precio"]),
           delta=porcentaje(final["precio"] / ultimo - 1), delta_color="inverse")
 m3.metric("Rango probable", f"{quetzales(final['lim_inf'])} – {quetzales(final['lim_sup'])}")
 
+# --- Explicación en lenguaje sencillo (LLM) ----------------------------------
+RECOMENDACIONES = {
+    "comprar_ahora": (":material/shopping_cart:", "Conviene comprar ahora", st.warning),
+    "esperar": (":material/schedule:", "Conviene esperar", st.info),
+    "indiferente": (":material/check_circle:", "No hay apuro", st.success),
+}
+clave = f"explicacion-{producto_id}-{meses}"
+if clave not in st.session_state:
+    if st.button("Explicar en lenguaje sencillo", icon=":material/lightbulb:"):
+        try:
+            with st.spinner("Preparando la explicación..."):
+                st.session_state[clave] = cliente.explicar(producto_id, meses)
+            st.rerun()   # para que el botón desaparezca y quede solo la explicación
+        except cliente.ErrorAPI as e:
+            st.error(str(e), icon=":material/error:")
+if clave in st.session_state:
+    exp = st.session_state[clave]
+    icono, titulo, caja = RECOMENDACIONES[exp["recomendacion"]]
+    caja(f"**{titulo}.** {exp['resumen']}", icon=icono)
+    if exp["cifras_no_verificadas"]:
+        st.caption(":material/warning: Revisa estas cifras, no se pudieron comprobar con los datos: "
+                   + ", ".join(exp["cifras_no_verificadas"]))
+    st.caption("Explicación generada con IA a partir de los datos; la recomendación sale de reglas "
+               "sobre el pronóstico." if exp["generado_por"].startswith("llm:")
+               else "Explicación automática (el asistente de IA no está disponible).")
+
 st.segmented_control("Historial", list(RANGOS), default="2 años", key="rango")
 st.plotly_chart(historial_y_pronostico(hist, pron), width="stretch", theme="streamlit")
 

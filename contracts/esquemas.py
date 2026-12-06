@@ -6,6 +6,8 @@ campos en español. Los meses van como texto "AAAA-MM".
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 MES = r"^\d{4}-(0[1-9]|1[0-2])$"
@@ -65,3 +67,39 @@ class Alertas(BaseModel):
     umbral: float
     meses: int
     alertas: list[Alerta] = Field(description="Ordenadas de mayor a menor alza")
+
+
+# --- LLM: /explain y /chat ---------------------------------------------------
+
+class SolicitudExplicacion(BaseModel):
+    producto: str = Field(examples=["tomate"])
+    meses: int = Field(default=3, ge=1, le=6)
+
+
+class Explicacion(BaseModel):
+    producto: str
+    recomendacion: Literal["comprar_ahora", "esperar", "indiferente"] = Field(
+        description="Calculada con reglas sobre el pronóstico, no por el LLM")
+    resumen: str = Field(description="Explicación en lenguaje sencillo")
+    cifras_no_verificadas: list[str] = Field(
+        default_factory=list,
+        description="Cifras del texto que no salen de los datos; vacío si todo cuadra")
+    generado_por: str = Field(description="'llm:<modelo>' o 'plantilla' si el LLM no está disponible")
+    pronostico: Pronostico
+
+
+class MensajeChat(BaseModel):
+    rol: Literal["usuario", "asistente"]
+    contenido: str = Field(min_length=1, max_length=2000)
+
+
+class SolicitudChat(BaseModel):
+    mensajes: list[MensajeChat] = Field(min_length=1, max_length=30,
+                                        description="Historial; el último es la pregunta")
+
+
+class RespuestaChat(BaseModel):
+    respuesta: str
+    herramientas_usadas: list[str]
+    cifras_no_verificadas: list[str] = Field(default_factory=list)
+    modelo: str

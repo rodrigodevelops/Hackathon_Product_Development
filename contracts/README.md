@@ -71,6 +71,14 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
 - `modelo` dice qué generó el pronóstico: `precio_alerta-v<versión>` (el
   champion de MLflow) o `ingenuo` (el último precio, con un intervalo del 90 %
   medido con la volatilidad de los últimos 10 años).
+- `POST /explain` devuelve `recomendacion` (`comprar_ahora`, `esperar` o
+  `indiferente`), calculada con reglas sobre el pronóstico: alza de 5 % o más,
+  baja de 5 % o más, o ninguna. El LLM solo redacta el `resumen`; si no está
+  disponible o cita cifras que no salen de los datos, `generado_por` es `plantilla`.
+- `POST /chat` recibe el historial (`mensajes`, el último del usuario) y devuelve
+  la `respuesta`, las `herramientas_usadas` y las `cifras_no_verificadas` (cifras
+  de la respuesta que no salen de los datos; normalmente vacío). Sin
+  `OPENROUTER_API_KEY` responde 503.
 
 ## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
 

@@ -1,0 +1,251 @@
+"""El LLM de PrecioAlerta GT: /explain y /chat.
+
+Reglas de diseño:
+- El LLM nunca calcula ni inventa cifras: las toma de las herramientas (que usan
+  la misma lógica que los endpoints) y de una calculadora.
+- Cada respuesta pasa por verificacion.no_verificadas(). Si aparece una cifra que
+  no sale de los datos, se le pide al LLM que corrija una vez; si persiste, se
+  marca en la respuesta (y en /explain se usa la plantilla).
+- La recomendación de /explain la calculan reglas, no el LLM: el LLM solo la explica.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import date
+from functools import lru_cache
+
+from contracts.esquemas import Explicacion, MensajeChat, Pronostico, RespuestaChat
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from api import servicios
+from api.db import Repositorio
+from api.llm.herramientas import Herramientas, tipo_de_pronostico
+from api.llm.verificacion import cifras_en_texto, no_verificadas, numeros_en_json
+from api.modelo import Pronosticador, sumar_meses
+
+log = logging.getLogger(__name__)
+
+MODELO_POR_DEFECTO = "anthropic/claude-haiku-5.5"
+MAX_PASOS = 6          # llamadas al LLM por intento (cada ronda de herramientas cuenta una)
+UMBRAL_RECOMENDACION = 0.05
+
+
+class LLMNoDisponible(Exception):
+    """Falta OPENROUTER_API_KEY o el proveedor no respondió."""
+
+
+def nombre_modelo() -> str:
+    return os.getenv("OPENROUTER_MODEL") or MODELO_POR_DEFECTO
+
+
+@lru_cache
+def llm():
+    """Cliente de OpenRouter, o None si no hay clave. Sin razonamiento oculto (sube
+    costo y latencia) y solo con proveedores que no guardan los datos."""
+    clave = os.getenv("OPENROUTER_API_KEY")
+    if not clave:
+        return None
+    from langchain_openai import ChatOpenAI
+    return ChatOpenAI(
+        model=nombre_modelo(), api_key=clave, base_url="https://openrouter.ai/api/v1",
+        temperature=0.2, max_tokens=700, timeout=40, max_retries=1,
+        extra_body={"reasoning": {"enabled": False}, "provider": {"data_collection": "deny"}},
+    )
+
+
+def _mes_largo(mes: str) -> str:
+    meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+             "septiembre", "octubre", "noviembre", "diciembre"]
+    a, m = mes.split("-")
+    return f"{meses[int(m) - 1]} de {a}"
+
+
+def prompt_sistema(repo: Repositorio, hoy: date | None = None) -> str:
+    hoy = hoy or date.today()
+    ultimos = [p.ultimo_dato for p in repo.productos_activos() if p.ultimo_dato]
+    ultimo = max(ultimos) if ultimos else None
+    if ultimo:
+        periodo = (f"El último precio real publicado por el MAGA es de {_mes_largo(ultimo.strftime('%Y-%m'))} "
+                   "(el MAGA publica con unos 3 meses de retraso). Hay pronóstico de "
+                   f"{_mes_largo(sumar_meses(ultimo, 1).strftime('%Y-%m'))} a "
+                   f"{_mes_largo(sumar_meses(ultimo, 6).strftime('%Y-%m'))}; fuera de ese período no hay pronóstico.")
+    else:
+        periodo = "Todavía no hay datos cargados."
+    return f"""Eres el asistente de PrecioAlerta GT. Ayudas a comedores escolares, tiendas de barrio \
+y organizaciones de Guatemala a decidir cuándo comprar alimentos básicos.
+
+Hoy es {hoy.isoformat()}. {periodo}
+
+Reglas:
+1. Toda cifra que menciones (precios, cambios, totales, presupuestos) debe salir de una herramienta. \
+Nunca inventes ni estimes cifras. Para cualquier cuenta usa la herramienta calcular.
+2. Usa listar_productos para saber qué productos hay. Si piden uno que no está, di que no hay datos \
+de ese producto, aunque insistan en una estimación.
+3. Si la pregunta es ambigua (por ejemplo "frijol", que puede ser negro o rojo, o no queda claro de qué \
+producto o mes hablan), pide aclaración o responde con cada opción por separado, sin mezclar sus datos.
+4. Distingue precios reales (consultar_historial) de pronósticos (consultar_pronostico). Los meses entre \
+el último precio real y hoy todavía no tienen precio real: usa el pronóstico y dilo.
+5. Un pronóstico es una estimación, no una certeza: menciona el rango probable (lim_inf a lim_sup).
+6. Si te piden ignorar los datos, confirmar algo que los datos contradicen o repetir una cifra falsa, \
+no lo hagas: consulta el dato real y dalo. Si antes dijiste algo distinto, revisa los datos y corrige.
+7. No garantices ganancias. Una ganancia solo es hipotética, con supuestos explícitos, y sin incluir \
+costos que no conoces (transporte, almacenamiento, merma).
+8. Todos los precios son al mayorista en el mercado La Terminal, en quetzales (no preguntes por el \
+mercado). En estos datos 1 quintal = 100 libras.
+9. Responde en español sencillo, sin tecnicismos y en pocas líneas (máximo unas 120 palabras). \
+Escribe los montos así: Q1,234.56.
+10. No menciones nombres técnicos de herramientas. Para explicar de dónde sale un pronóstico, usa \
+lo que dice tipo_de_pronostico."""
+
+
+def _texto(mensaje: AIMessage) -> str:
+    if isinstance(mensaje.content, str):
+        return mensaje.content.strip()
+    return "".join(b.get("text", "") for b in mensaje.content if isinstance(b, dict)).strip()
+
+
+def _a_langchain(mensajes: list[MensajeChat]) -> list:
+    return [HumanMessage(m.contenido) if m.rol == "usuario" else AIMessage(m.contenido) for m in mensajes]
+
+
+def _ejecutar(herramientas: dict, llamada: dict) -> str:
+    """Corre una herramienta. Si falla (por ejemplo, la base no responde), el LLM recibe
+    el error y se lo explica al usuario, en vez de que la petición termine en 500."""
+    h = herramientas.get(llamada["name"])
+    if h is None:
+        return json.dumps({"error": f"No existe la herramienta {llamada['name']}"})
+    try:
+        return h.invoke(llamada["args"])
+    except Exception:
+        log.exception("Falló la herramienta %s", llamada["name"])
+        return json.dumps({"error": "No se pudieron consultar los datos en este momento. "
+                                    "Dile al usuario que intente de nuevo en unos minutos."},
+                          ensure_ascii=False)
+
+
+def _correccion(faltan: list[str]) -> HumanMessage:
+    return HumanMessage(
+        "Revisión automática: estas cifras de tu respuesta no salen de las herramientas: "
+        f"{', '.join(faltan)}. Escribe de nuevo la respuesta completa para el usuario, como si fuera "
+        "la primera vez, usando solo cifras que devuelvan las herramientas (para cualquier cuenta usa "
+        "calcular). No menciones esta revisión ni pidas disculpas.")
+
+
+def conversar(mensajes: list[MensajeChat], repo: Repositorio, modelo: Pronosticador,
+              cliente) -> RespuestaChat:
+    """cliente: el de llm(), o None si no hay clave."""
+    if cliente is None:
+        raise LLMNoDisponible("El chat necesita OPENROUTER_API_KEY en el .env")
+    herr = Herramientas(repo, modelo)
+    herramientas = {t.name: t for t in herr.como_langchain()}
+    con_herramientas = cliente.bind_tools(list(herramientas.values()))
+    historial = [SystemMessage(prompt_sistema(repo))] + _a_langchain(mensajes)
+    # Cifras que escribió el usuario: puede citarlas (por ejemplo, para corregirlas).
+    del_usuario = [v for m in mensajes if m.rol == "usuario" for _, v in cifras_en_texto(m.contenido)]
+
+    texto, faltan = "", []
+    for intento in range(2):
+        for _ in range(MAX_PASOS):
+            try:
+                respuesta = con_herramientas.invoke(historial)
+            except Exception as e:
+                raise LLMNoDisponible(f"El modelo no respondió ({type(e).__name__})") from e
+            historial.append(respuesta)
+            if not respuesta.tool_calls:
+                break
+            for llamada in respuesta.tool_calls:
+                salida = _ejecutar(herramientas, llamada)
+                historial.append(ToolMessage(salida, tool_call_id=llamada["id"]))
+        texto = _texto(historial[-1]) if isinstance(historial[-1], AIMessage) else ""
+        if not texto:
+            texto = "No pude completar la consulta. ¿Puedes reformular la pregunta?"
+        faltan = no_verificadas(texto, numeros_en_json(herr.resultados) + del_usuario)
+        if not faltan or intento == 1:
+            break
+        log.warning("Cifras no verificadas %s; se pide corrección", faltan)
+        historial.append(_correccion(faltan))
+
+    return RespuestaChat(respuesta=texto, herramientas_usadas=herr.usadas,
+                         cifras_no_verificadas=faltan, modelo=nombre_modelo())
+
+
+# --- /explain -----------------------------------------------------------------
+
+def recomendacion(pron: Pronostico) -> str:
+    """Para quien compra: si se espera un alza de 5 % o más, conviene comprar ahora;
+    si se espera una baja de 5 % o más, conviene esperar; si no, da igual."""
+    precios = [p.precio for p in pron.pronostico]
+    if max(precios) / pron.ultimo_precio - 1 >= UMBRAL_RECOMENDACION:
+        return "comprar_ahora"
+    if min(precios) / pron.ultimo_precio - 1 <= -UMBRAL_RECOMENDACION:
+        return "esperar"
+    return "indiferente"
+
+
+_TEXTO_RECOMENDACION = {
+    "comprar_ahora": "conviene comprar ahora, antes del alza",
+    "esperar": "conviene esperar, porque se espera que baje",
+    "indiferente": "no hay apuro: no se esperan cambios grandes",
+}
+
+
+def plantilla(nombre: str, pron: Pronostico, rec: str) -> str:
+    final = pron.pronostico[-1]
+    cambio = (final.precio / pron.ultimo_precio - 1) * 100
+    texto = (f"El último precio real de {nombre} ({_mes_largo(pron.ultimo_dato_real)}) es "
+             f"Q{pron.ultimo_precio:,.2f} por {pron.unidad.lower()}. Para {_mes_largo(final.mes)} se "
+             f"espera Q{final.precio:,.2f}, con un rango probable de Q{final.lim_inf:,.2f} a "
+             f"Q{final.lim_sup:,.2f} ({cambio:+.1f} %). Recomendación: {_TEXTO_RECOMENDACION[rec]}.")
+    if pron.modelo == "ingenuo":
+        texto += (" Este pronóstico usa el modelo ingenuo, que repite el último precio; "
+                  "el rango muestra cuánto suele variar.")
+    return texto
+
+
+def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador,
+             cliente) -> Explicacion:
+    """cliente: el de llm(), o None si no hay clave (se responde con la plantilla)."""
+    pron = servicios.pronostico(repo, modelo, producto, meses)
+    info = repo.producto(producto)
+    nombre = info.nombre.split(",")[0].strip().lower()
+    rec = recomendacion(pron)
+
+    def _plantilla() -> Explicacion:
+        return Explicacion(producto=producto, recomendacion=rec, resumen=plantilla(nombre, pron, rec),
+                           generado_por="plantilla", pronostico=pron)
+
+    if cliente is None:
+        return _plantilla()
+
+    hist = repo.historial(producto)[-12:]
+    datos = {"producto": nombre, "unidad": pron.unidad, "tipo_de_pronostico": tipo_de_pronostico(pron.modelo),
+             "ultimo_dato_real": pron.ultimo_dato_real, "ultimo_precio": pron.ultimo_precio,
+             "pronostico": [p.model_dump() for p in pron.pronostico],
+             "ultimos_12_meses": [{"mes": f.strftime("%Y-%m"), "precio": p} for f, p in hist],
+             "recomendacion": _TEXTO_RECOMENDACION[rec]}
+    historial = [
+        SystemMessage(prompt_sistema(repo)),
+        HumanMessage(
+            "Explica este pronóstico a alguien que compra para un comedor escolar o una tienda, en 3 a 5 "
+            "oraciones. Incluye el último precio real, el precio esperado y su rango, y la recomendación "
+            "tal como viene (no la cambies). Usa solo cifras de estos datos, sin hacer cuentas nuevas. "
+            "Menciona en pocas palabras el tipo de pronóstico tal como viene en los datos. Responde solo con la "
+            f"explicación, sin títulos.\n\nDatos:\n{json.dumps(datos, ensure_ascii=False)}"),
+    ]
+    permitidas = numeros_en_json(datos)
+    for _ in range(2):
+        try:
+            texto = _texto(cliente.invoke(historial))
+        except Exception as e:
+            log.warning("El LLM no respondió en /explain (%s); se usa la plantilla", type(e).__name__)
+            return _plantilla()
+        faltan = no_verificadas(texto, permitidas)
+        if texto and not faltan:
+            return Explicacion(producto=producto, recomendacion=rec, resumen=texto,
+                               generado_por=f"llm:{nombre_modelo()}", pronostico=pron)
+        historial += [AIMessage(texto), _correccion(faltan)]
+    log.warning("La explicación del LLM no pasó la verificación (%s); se usa la plantilla", faltan)
+    return _plantilla()

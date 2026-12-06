@@ -17,6 +17,7 @@ paginas = st.navigation([
     st.Page("paginas/inicio.py", title="Inicio", icon=":material/home:", default=True),
     st.Page("paginas/producto.py", title="Producto", icon=":material/show_chart:",
             url_path="producto"),
+    st.Page("paginas/chat.py", title="Pregúntale", icon=":material/chat:", url_path="chat"),
 ])
 
 with st.sidebar:
