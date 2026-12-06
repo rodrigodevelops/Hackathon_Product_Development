@@ -67,3 +67,19 @@ def test_parametros_de_escenario():
     assert cliente._parametros("bloqueos-2023", None, 2, 3) == {"escenario": "bloqueos-2023", "desde": 3}
     assert cliente._parametros("personalizado", 0.2, 1, 1) == {
         "escenario": "personalizado", "desde": 1, "ajuste": 0.2, "duracion": 1}
+
+
+def test_estado_ingesta_codifica_la_ejecucion(monkeypatch):
+    import cliente
+
+    class R:
+        status_code, ok = 200, True
+
+        def json(self):
+            return {"estado": "en_curso"}
+
+    pedidas = []
+    monkeypatch.setattr(cliente.requests, "get", lambda url, **kw: pedidas.append(url) or R())
+    cliente.estado_ingesta("scheduled__2026-12-10T12:00:00+00:00")
+    # ":" y "+" van codificados para que el id llegue completo a la API.
+    assert pedidas[0].endswith("/ingest/scheduled__2026-12-10T12%3A00%3A00%2B00%3A00")
