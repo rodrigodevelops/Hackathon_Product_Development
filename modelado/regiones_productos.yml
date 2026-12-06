@@ -1,0 +1,28 @@
+# Región productora de cada producto, para la lluvia que usa el modelo.
+# Las regiones son las de ingest/zonas.yml (granos, altiplano, oriente, costa_sur).
+#
+# PROPUESTA INICIAL: valídenla con las épocas de siembra y cosecha del MAGA
+# (precios.maga.gob.gt, sección SMC > Producción). Las primeras líneas de cada
+# región repiten la relación sugerida en ingest/zonas.yml.
+#
+# Productos sin región: su precio depende poco de la lluvia local (importados,
+# pecuarios o pesca). Para ellos las columnas de lluvia quedan vacías.
+
+regiones:
+  granos: [maiz-blanco, frijol-negro, frijol-rojo, frijol-blanco]
+  altiplano: [papa, repollo, zanahoria, guisquil, cebolla-con-tallo, cebolla-seca, lechuga-repollada,
+              cilantro, apio, brocoli, coliflor, arveja-china, remolacha, rabano, mora, fresa, ajo-blanco]
+  oriente: [tomate, chile-pimiento, chile-jalapeno, pepino]
+  costa_sur: [limon-persa, limon-criollo, platano-maduro, papaya-tainung, sandia-redonda, pina, coco-verde,
+              yuca, zapote]
+
+sin_region:
+  - arroz             # depende sobre todo de importaciones
+  - naranja-valencia  # de origen hondureño
+  - uva-roja          # importada
+  - pollo
+  - pargo
+  - robalo
+  - corvina
+  - tiburon
+  - camaron
