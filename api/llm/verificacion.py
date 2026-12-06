@@ -1,8 +1,10 @@
 """Verifica que cada cifra de una respuesta del LLM salga de los datos.
 
 Se aceptan: los números que devolvieron las herramientas, los que escribió el
-usuario, los resultados de la calculadora, y lo que se deriva directamente de
-ellos (cambios porcentuales y diferencias entre dos precios, precio por libra).
+usuario, los resultados de la calculadora, las cifras ya verificadas de las
+respuestas anteriores del asistente, el 100 (libras por quintal y porcentajes) y
+lo que se deriva directamente de todo eso (cambios porcentuales y diferencias
+entre dos precios, precio por libra).
 Los años, los días del mes y los números pequeños (cantidades, meses) no se
 revisan: no son cifras de precios.
 """
@@ -21,6 +23,8 @@ _QUETZAL = re.compile(r"Q(?=[-−]?\d)")
 _PEQUENO = 31
 _TOLERANCIA_ABS = 0.011
 _TOLERANCIA_REL = 0.005
+# Siempre permitidas: 1 quintal = 100 libras, y el "× 100" de los porcentajes.
+CONSTANTES = (100.0,)
 
 
 def _a_float(texto: str) -> float | None:
@@ -87,7 +91,7 @@ def _derivados(base: list[float]) -> set[float]:
 
 def no_verificadas(texto: str, permitidas: list[float]) -> list[str]:
     """Cifras del texto que no coinciden con ninguna permitida ni derivada."""
-    candidatos = _derivados(permitidas)
+    candidatos = _derivados(list(permitidas) + list(CONSTANTES))
     faltan = []
     for original, valor in cifras_en_texto(texto):
         v = abs(valor)

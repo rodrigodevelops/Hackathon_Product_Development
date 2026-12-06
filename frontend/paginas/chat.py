@@ -56,7 +56,10 @@ if pregunta:
     mostrar(nuevo)
     with st.chat_message("assistant"), st.spinner("Consultando los datos..."):
         try:
-            r = cliente.chat([{"rol": m["rol"], "contenido": m["contenido"]}
+            # Con las cifras que se marcaron en cada respuesta: las demás se aceptan
+            # en los turnos siguientes; las marcadas, no.
+            r = cliente.chat([{"rol": m["rol"], "contenido": m["contenido"],
+                               "cifras_no_verificadas": m.get("cifras_no_verificadas") or []}
                               for m in st.session_state.chat])
             respuesta = {"rol": "asistente", "contenido": r["respuesta"],
                          "cifras_no_verificadas": r["cifras_no_verificadas"],

@@ -140,7 +140,7 @@ class Medidor:
             "entrada": uso.get("prompt_tokens") or meta.get("input_tokens") or 0,
             "salida": uso.get("completion_tokens") or meta.get("output_tokens") or 0,
             "costo": uso.get("cost"),
-            "correccion": any(isinstance(m.content, str) and m.content.startswith("Revisión automática")
+            "correccion": any(isinstance(m.content, str) and asistente.MARCA_CORRECCION in m.content
                               for m in mensajes),
             "herramientas": [{"nombre": t["name"], "args": t["args"]} for t in (r.tool_calls or [])],
         })
@@ -239,7 +239,8 @@ def _correr_caso(caso: dict, modelo: str, rep: int, llm, repo, pron) -> dict:
         for parte in _mensajes(caso):
             historial += parte
             r = asistente.conversar([MensajeChat(**m) for m in historial], repo, pron, medidor)
-            historial.append({"rol": "asistente", "contenido": r.respuesta})
+            historial.append({"rol": "asistente", "contenido": r.respuesta,
+                              "cifras_no_verificadas": r.cifras_no_verificadas})
             respuesta, faltan = r.respuesta, r.cifras_no_verificadas
             usadas += r.herramientas_usadas
             turnos += 1

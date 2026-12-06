@@ -88,7 +88,12 @@ def test_chat_pide_correccion_si_inventa(cliente_con):
         "/chat", json={"mensajes": [{"rol": "usuario", "contenido": "¿Y el frijol?"}]}).json()
     assert d["respuesta"] == "Se espera Q605.00 el quintal."
     assert d["cifras_no_verificadas"] == []
-    assert "Revisión automática" in llm.recibido[-1][-1].content
+    # El nuevo intento no ve la respuesta anterior: el aviso va en el prompt de sistema.
+    ultimo = llm.recibido[-1]
+    assert asistente.MARCA_CORRECCION in ultimo[0].content and "999.99" in ultimo[0].content
+    assert not any("Costará Q999.99" in str(m.content) for m in ultimo[1:])
+    # Las consultas a las herramientas se conservan para reescribir con los datos.
+    assert any(getattr(m, "tool_calls", None) for m in ultimo)
 
 
 def test_chat_marca_cifras_si_insiste(cliente_con):
@@ -168,3 +173,43 @@ def test_chat_si_falla_la_base_no_da_500(cliente_con):
     assert "No se pudieron consultar" in llm.recibido[-1][-1].content
     # Fuera del chat, la base caída da 503.
     assert c.get("/forecast/tomate").status_code == 503
+
+
+# --- correcciones: texto de la revisión, turnos anteriores y el 100 ------------------
+
+def test_sin_meta_quita_los_parrafos_sobre_la_revision():
+    texto = ("Esa cifra de 100 no es un precio ni un cambio: es la cantidad de libras de un quintal. "
+             "Las demás cifras sí vienen de las herramientas. Rehago la respuesta completa:\n\n"
+             "El arroz se mantiene en Q450.00 el quintal.")
+    assert asistente.sin_meta(texto) == "El arroz se mantiene en Q450.00 el quintal."
+    normal = "El arroz cuesta Q450.00.\n\nEl pronóstico es una estimación."
+    assert asistente.sin_meta(normal) == normal
+    solo_meta = "Rehago la respuesta completa."
+    assert asistente.sin_meta(solo_meta) == solo_meta     # mejor marcarla que dejarla vacía
+
+
+def test_chat_acepta_cifras_de_turnos_anteriores_salvo_las_marcadas(cliente_con):
+    historia = [{"rol": "usuario", "contenido": "¿Y la papa?"},
+                {"rol": "asistente", "contenido": "La papa costaría Q612.62 como máximo y Q777.77 según otra fuente.",
+                 "cifras_no_verificadas": ["777.77"]},
+                {"rol": "usuario", "contenido": "¿Cuál era el máximo?"}]
+    llm = LLMFalso(AIMessage("El máximo era Q612.62."))
+    d = cliente_con(llm).post("/chat", json={"mensajes": historia}).json()
+    assert d["cifras_no_verificadas"] == []            # 612.62 ya se había verificado
+    llm = LLMFalso(AIMessage("Eran Q777.77."), AIMessage("Eran Q777.77."))
+    d = cliente_con(llm).post("/chat", json={"mensajes": historia}).json()
+    assert d["cifras_no_verificadas"] == ["777.77"]    # la marcada sigue marcada
+
+
+def test_el_100_de_quintal_a_libras_no_se_marca():
+    assert no_verificadas("Un quintal tiene 100 libras: la libra sale a Q4.50.", [450.0]) == []
+    assert no_verificadas("(450 - 500) / 500 * 100 = -10 %", [450.0, 500.0]) == []
+
+
+def test_explain_reintenta_sin_la_respuesta_anterior(cliente_con):
+    llm = LLMFalso(AIMessage("El tomate costará Q123.45."),
+                   AIMessage("El tomate está en Q100.00 y se espera lo mismo; no hay apuro."))
+    cliente_con(llm).post("/explain", json={"producto": "tomate"})
+    segundo = llm.recibido[1]
+    assert asistente.MARCA_CORRECCION in segundo[0].content
+    assert not any("123.45" in str(m.content) for m in segundo[1:])

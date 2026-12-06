@@ -4,8 +4,10 @@ Reglas de diseño:
 - El LLM nunca calcula ni inventa cifras: las toma de las herramientas (que usan
   la misma lógica que los endpoints) y de una calculadora.
 - Cada respuesta pasa por verificacion.no_verificadas(). Si aparece una cifra que
-  no sale de los datos, se le pide al LLM que corrija una vez; si persiste, se
-  marca en la respuesta (y en /explain se usa la plantilla).
+  no sale de los datos, el LLM vuelve a escribir la respuesta una vez, sin ver la
+  anterior (el aviso va en el prompt de sistema, para que no le "conteste" a la
+  revisión delante del usuario); si persiste, se marca en la respuesta (y en
+  /explain se usa la plantilla).
 - La recomendación de /explain la calculan reglas, no el LLM: el LLM solo la explica.
 """
 
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from datetime import date
 from functools import lru_cache
 
@@ -136,12 +139,45 @@ def _ejecutar(herramientas: dict, llamada: dict) -> str:
                           ensure_ascii=False)
 
 
-def _correccion(faltan: list[str]) -> HumanMessage:
-    return HumanMessage(
-        "Revisión automática: estas cifras de tu respuesta no salen de las herramientas: "
-        f"{', '.join(faltan)}. Escribe de nuevo la respuesta completa para el usuario, como si fuera "
-        "la primera vez, usando solo cifras que devuelvan las herramientas (para cualquier cuenta usa "
-        "calcular). No menciones esta revisión ni pidas disculpas.")
+# Marca del aviso de un nuevo intento; la evaluación de modelos la usa para contar correcciones.
+MARCA_CORRECCION = "Aviso para este intento"
+
+
+def _con_aviso(sistema: SystemMessage, faltan: list[str]) -> SystemMessage:
+    """Prompt de sistema para el nuevo intento. El LLM no ve su respuesta anterior ni
+    un mensaje que le pida corregirla: así no le habla de la revisión al usuario."""
+    return SystemMessage(
+        f"{sistema.content}\n\n{MARCA_CORRECCION}: estas cifras no salen de los datos y no debes "
+        f"usarlas: {', '.join(faltan)}. Usa solo cifras que devuelvan las herramientas y, para cualquier "
+        "cuenta, la herramienta calcular. Responde directamente al usuario, sin mencionar este aviso.")
+
+
+# Párrafos en que el LLM habla de la revisión interna en vez de responder al usuario.
+_META = re.compile(
+    r"revisi[oó]n autom[aá]tica|rehago la respuesta|reescrib[oe] la respuesta|vuelvo a escribir la respuesta"
+    r"|(esa|esta|la) cifra de \S+ no es|las dem[aá]s cifras s[ií] (vienen|salen)|no salen de las herramientas"
+    r"|aviso para este intento", re.I)
+
+
+def sin_meta(texto: str) -> str:
+    """Quita los párrafos que hablan de la revisión interna. Si todo el texto lo hace,
+    lo deja igual (es mejor marcarlo que responder vacío)."""
+    parrafos = [p for p in re.split(r"\n\s*\n", texto.strip())]
+    limpios = [p for p in parrafos if not _META.search(p)]
+    return "\n\n".join(limpios).strip() if limpios else texto
+
+
+def _cifras_previas(mensajes: list[MensajeChat]) -> list[float]:
+    """Cifras de las respuestas anteriores del asistente, menos las que se marcaron
+    como no verificadas en su momento: una cifra dudosa no queda limpia por repetirla."""
+    salida = []
+    for m in mensajes[:-1]:
+        if m.rol != "asistente":
+            continue
+        marcadas = [v for c in m.cifras_no_verificadas for _, v in cifras_en_texto(c)]
+        salida += [v for _, v in cifras_en_texto(m.contenido)
+                   if not any(abs(v - x) < 0.011 for x in marcadas)]
+    return salida
 
 
 def conversar(mensajes: list[MensajeChat], repo: Repositorio, modelo: Pronosticador,
@@ -153,8 +189,11 @@ def conversar(mensajes: list[MensajeChat], repo: Repositorio, modelo: Pronostica
     herramientas = {t.name: t for t in herr.como_langchain()}
     con_herramientas = cliente.bind_tools(list(herramientas.values()))
     historial = [SystemMessage(prompt_sistema(repo))] + _a_langchain(mensajes)
-    # Cifras que escribió el usuario: puede citarlas (por ejemplo, para corregirlas).
+    sistema = historial[0]
+    # Cifras que escribió el usuario (puede citarlas, por ejemplo para corregirlas) y
+    # las ya verificadas de respuestas anteriores (en una conversación de varios turnos).
     del_usuario = [v for m in mensajes if m.rol == "usuario" for _, v in cifras_en_texto(m.contenido)]
+    previas = _cifras_previas(mensajes)
 
     texto, faltan = "", []
     for intento in range(2):
@@ -169,14 +208,17 @@ def conversar(mensajes: list[MensajeChat], repo: Repositorio, modelo: Pronostica
             for llamada in respuesta.tool_calls:
                 salida = _ejecutar(herramientas, llamada)
                 historial.append(ToolMessage(salida, tool_call_id=llamada["id"]))
-        texto = _texto(historial[-1]) if isinstance(historial[-1], AIMessage) else ""
+        texto = sin_meta(_texto(historial[-1])) if isinstance(historial[-1], AIMessage) else ""
         if not texto:
             texto = "No pude completar la consulta. ¿Puedes reformular la pregunta?"
-        faltan = no_verificadas(texto, numeros_en_json(herr.resultados) + del_usuario)
+        faltan = no_verificadas(texto, numeros_en_json(herr.resultados) + del_usuario + previas)
         if not faltan or intento == 1:
             break
-        log.warning("Cifras no verificadas %s; se pide corrección", faltan)
-        historial.append(_correccion(faltan))
+        log.warning("Cifras no verificadas %s; se pide un nuevo intento", faltan)
+        # Nuevo intento sin la respuesta anterior; se conservan las consultas a las herramientas.
+        if isinstance(historial[-1], AIMessage) and not historial[-1].tool_calls:
+            historial.pop()
+        historial[0] = _con_aviso(sistema, faltan)
 
     return RespuestaChat(respuesta=texto, herramientas_usadas=herr.usadas,
                          cifras_no_verificadas=faltan, modelo=nombre_modelo())
@@ -246,9 +288,10 @@ def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador
             f"explicación, sin títulos.\n\nDatos:\n{json.dumps(datos, ensure_ascii=False)}"),
     ]
     permitidas = numeros_en_json(datos)
+    sistema = historial[0]
     for _ in range(2):
         try:
-            texto = _texto(cliente.invoke(historial))
+            texto = sin_meta(_texto(cliente.invoke(historial)))
         except Exception as e:
             log.warning("El LLM no respondió en /explain (%s); se usa la plantilla", type(e).__name__)
             return _plantilla()
@@ -256,6 +299,6 @@ def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador
         if texto and not faltan:
             return Explicacion(producto=producto, recomendacion=rec, resumen=texto,
                                generado_por=f"llm:{nombre_modelo()}", pronostico=pron)
-        historial += [AIMessage(texto), _correccion(faltan)]
+        historial[0] = _con_aviso(sistema, faltan)   # nuevo intento, sin la respuesta anterior
     log.warning("La explicación del LLM no pasó la verificación (%s); se usa la plantilla", faltan)
     return _plantilla()
