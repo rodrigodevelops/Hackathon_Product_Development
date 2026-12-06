@@ -64,7 +64,7 @@ RECOMENDACIONES = {
 }
 clave = f"explicacion-{producto_id}-{meses}"
 if clave not in st.session_state:
-    if st.button("Explicar en lenguaje sencillo", icon=":material/lightbulb:"):
+    if st.button("Simplificar explicación", icon=":material/lightbulb:"):
         try:
             with st.spinner("Preparando la explicación..."):
                 st.session_state[clave] = cliente.explicar(producto_id, meses)
