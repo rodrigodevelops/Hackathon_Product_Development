@@ -30,6 +30,19 @@ def delta_de_precio(cambio: float) -> dict:
     return {"delta": porcentaje(cambio), "delta_color": "inverse"}
 
 
+# Colores de "sube" y "baja" en las tablas, legibles en tema claro y oscuro.
+COLOR_SUBE, COLOR_BAJA, COLOR_IGUAL = "#D64545", "#2E9E6A", "#7A8A82"
+
+
+def estilo_cambio(valor) -> str:
+    """CSS para una celda con un cambio (0.12 = 12 %): rojo si sube, verde si baja."""
+    if valor is None or valor != valor:   # None o NaN
+        return ""
+    if abs(valor) < CAMBIO_CERO:
+        return f"color: {COLOR_IGUAL}"
+    return f"color: {COLOR_SUBE if valor > 0 else COLOR_BAJA}; font-weight: 700"
+
+
 def mes_largo(mes: str) -> str:
     """'2026-07' -> 'julio 2026'."""
     anio, m = mes.split("-")

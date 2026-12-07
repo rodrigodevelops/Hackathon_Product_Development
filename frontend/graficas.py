@@ -15,6 +15,8 @@ AQUA = "#00b894"
 BANDA = "rgba(244, 114, 48, 0.12)"
 BANDA_AQUA = "rgba(0, 184, 148, 0.12)"
 GRIS = "rgba(128, 128, 128, 0.6)"
+# Misma fuente que el resto de la app (frontend/.streamlit/config.toml).
+FUENTE = {"family": "Nunito Sans, sans-serif"}
 
 
 def _fecha(mes: str) -> str:
@@ -76,7 +78,8 @@ def historial_y_pronostico(historial: dict, pronostico: dict) -> go.Figure:
     fig.add_annotation(x=_fecha(ultimo["mes"]), y=1, yref="paper", yanchor="bottom",
                        text="Último dato real", showarrow=False, font={"size": 11})
     fig.update_layout(
-        height=420, margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        height=420, margin={"l": 10, "r": 10, "t": 30, "b": 10}, font=FUENTE,
+        hoverlabel={"font": FUENTE},
         hovermode="closest",
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.06, "x": 0},
         yaxis={"title": f"Quetzales por {unidad.lower()}", "tickprefix": "Q",
@@ -90,6 +93,7 @@ def _diseno(fig: go.Figure, titulo_y: str, primero: str, ultimo: str, altura: in
     marcas = marcas_eje(primero, ultimo)
     fig.update_layout(
         height=altura, margin={"l": 10, "r": 10, "t": 30, "b": 10}, hovermode="closest",
+        font=FUENTE, hoverlabel={"font": FUENTE},
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.06, "x": 0},
         yaxis={"title": titulo_y, "tickprefix": "Q", "separatethousands": True, "rangemode": "tozero"},
         xaxis={"showgrid": False, "tickvals": marcas[0], "ticktext": marcas[1]},

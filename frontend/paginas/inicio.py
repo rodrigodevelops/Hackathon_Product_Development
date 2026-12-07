@@ -4,13 +4,11 @@ import pandas as pd
 import streamlit as st
 
 import cliente
-from formato import (cambio_con_flecha, delta_de_precio, mes_corto, mes_largo, nombre_corto,
-                     quetzales, sumar_meses)
+from formato import (cambio_con_flecha, delta_de_precio, estilo_cambio, mes_corto, mes_largo,
+                     nombre_corto, quetzales, sumar_meses)
 
 MESES = [1, 2, 3, 4, 5, 6]
 UMBRALES = [0.05, 0.10, 0.15, 0.20, 0.30]
-# Colores de "sube" y "baja" en la tabla, legibles en tema claro y oscuro.
-COLOR_SUBE, COLOR_BAJA, COLOR_IGUAL = "#D64545", "#2E9E6A", "#7A8A82"
 
 
 def resumen(productos: list[dict], meses: int) -> pd.DataFrame:
@@ -34,14 +32,6 @@ def resumen(productos: list[dict], meses: int) -> pd.DataFrame:
             "Modelo": pron["modelo"],
         })
     return pd.DataFrame(filas)
-
-
-def color_de_cambio(valor) -> str:
-    if valor is None or pd.isna(valor):
-        return ""
-    if abs(valor) < 0.0005:
-        return f"color: {COLOR_IGUAL}"
-    return f"color: {COLOR_SUBE if valor > 0 else COLOR_BAJA}; font-weight: 700"
 
 
 def tarjeta_alerta(a: dict, tendencia: list[float]) -> None:
@@ -128,7 +118,7 @@ st.caption("Toca una fila para ver el historial y el pronóstico del producto.")
 vista = tabla.drop(columns=["id", "Modelo"]).rename(columns={"Esperado": f"Esperado en {mes_corto(fin)}"})
 estilo = (vista.style
           .format({"En un año": cambio_con_flecha, "Cambio esperado": cambio_con_flecha})
-          .map(color_de_cambio, subset=["En un año", "Cambio esperado"]))
+          .map(estilo_cambio, subset=["En un año", "Cambio esperado"]))
 seleccion = st.dataframe(
     estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
     column_config={
