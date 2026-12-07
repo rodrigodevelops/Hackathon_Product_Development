@@ -38,11 +38,19 @@ NIVEL = 0.80
 
 
 class LightGBMGlobal:
-    def __init__(self, variables: str = "base", horizontes: tuple[int, ...] = (1, 2, 3), parametros=None):
+    def __init__(self, variables: str = "base", horizontes: tuple[int, ...] = (1, 2, 3), parametros=None,
+                 usar_producto: bool = True, recalibrar: bool = False, nombre: str | None = None,
+                 nivel_calibracion: float = NIVEL):
+        """usar_producto: el producto como variable categórica. recalibrar: recalcular el ajuste del intervalo
+        en cada origen con sus últimos 24 meses (se adapta a la volatilidad reciente) en vez de una sola vez."""
         if variables not in VARIABLES:
             raise ValueError(f"variables debe ser una de {VARIABLES}")
         self.variables = variables
-        self.nombre = "lightgbm" if variables == "base" else f"lightgbm_{variables}"
+        self.nombre = nombre or ("lightgbm" if variables == "base" else f"lightgbm_{variables}")
+        self.usar_producto, self.recalibrar = usar_producto, recalibrar
+        # Cobertura objetivo de la calibración: más de 0.80 ensancha el intervalo cuando la historia
+        # reciente es más volátil que la que se usó para calibrar.
+        self.nivel_calibracion = nivel_calibracion
         self.horizontes = tuple(horizontes)
         self.params = {**PARAMETROS, **(parametros or {})}
         self.semilla = None
@@ -74,7 +82,10 @@ class LightGBMGlobal:
     def _x(self, t: pd.DataFrame, h: int) -> pd.DataFrame:
         """Variables para el horizonte h (las que dependen del mes pronosticado)."""
         x = t.drop(columns=["fecha", "nivel", "log_real", "_n"]).copy()
-        x["producto_id"] = pd.Categorical(x["producto_id"], categories=self._productos)
+        if self.usar_producto:
+            x["producto_id"] = pd.Categorical(x["producto_id"], categories=self._productos)
+        else:
+            x = x.drop(columns="producto_id")
         mes = (t["fecha"].dt.month + h - 1) % 12 + 1
         x["mes_objetivo"] = mes
         x["lluvia_objetivo"] = mes.between(5, 10).astype(int)
@@ -111,13 +122,13 @@ class LightGBMGlobal:
             inf, sup = m["lim_inf"].predict(x[califica]), m["lim_sup"].predict(x[califica])
             puntaje = np.maximum(np.minimum(inf, sup) - y, y - np.maximum(inf, sup))
             n = len(puntaje)
-            ajuste[h] = float(np.quantile(puntaje, min(1.0, np.ceil((n + 1) * NIVEL) / n)))
+            ajuste[h] = float(np.quantile(puntaje, min(1.0, np.ceil((n + 1) * self.nivel_calibracion) / n)))
         return ajuste
 
     def entrenar(self, datos: pd.DataFrame) -> None:
         self._productos = sorted(datos["producto_id"].unique())
         t = self.tabla(datos)
-        if self.calibracion is None:
+        if self.calibracion is None or self.recalibrar:
             self.calibracion = self._calibrar(t, origen(datos))
         self.modelos: dict[int, dict] = {}
         for h in self.horizontes:
@@ -142,6 +153,8 @@ class LightGBMGlobal:
 
     def parametros(self) -> dict:
         return {"variables": self.variables, "horizontes": list(self.horizontes), **self.params,
+                "usar_producto": self.usar_producto, "recalibrar": self.recalibrar,
+                "nivel_calibracion": self.nivel_calibracion,
                 "calibracion_log": self.calibracion, "meses_calibracion": MESES_CALIBRACION}
 
     def diagnostico(self) -> dict[str, pd.DataFrame]:

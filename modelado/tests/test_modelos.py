@@ -139,11 +139,56 @@ def test_modelo_desconocido():
         crear("xgboost")
 
 
-def test_ganador_prefiere_el_mas_simple_en_un_empate_practico():
-    from modelado.comparar import ganador
+def test_criterio_de_eleccion_en_orden():
+    from modelado.elegir import elegir
 
-    t = pd.DataFrame({"mape": [23.0, 19.0, 18.8, 18.7, 25.0], "mejora_vs_ingenuo_pct": [0, 17, 18, 19, -5]},
-                     index=["ingenuo", "sarima", "lightgbm", "lightgbm_eventos", "prophet"])
-    assert ganador(t) == "lightgbm"
-    assert ganador(t, tolerancia=0.001) == "lightgbm_eventos"
-    assert ganador(t.loc[["ingenuo", "prophet"]]) is None
+    t = pd.DataFrame({"mape": [23.0, 19.0, 18.8, 18.7, 18.75, 25.0],
+                      "cobertura_80": [73, 76, 75, 75, 70, 57],
+                      "mejora_vs_ingenuo_pct": [0, 17, 18, 19, 18.5, -5]},
+                     index=["ingenuo", "sarima", "lightgbm", "lightgbm_eventos", "lightgbm_externas", "prophet"])
+    g, pasos = elegir(t)
+    assert g == "lightgbm"                                            # 3: empate en 1 y 2, el más simple
+    assert pasos.loc["sarima", "paso"].startswith("1")                # MAPE más alto
+    assert pasos.loc["lightgbm_externas", "paso"].startswith("2")     # cobertura más lejos de 80 %
+    assert pasos.loc["prophet", "paso"] == "no mejora al ingenuo"
+    t.loc["lightgbm_eventos", "cobertura_80"] = 79                    # ahora la cobertura decide
+    assert elegir(t)[0] == "lightgbm_eventos"
+    assert elegir(t.loc[["ingenuo", "prophet"]])[0] is None
+
+
+def test_baja_confianza_si_ningun_modelo_le_gana_al_ingenuo():
+    from modelado.elegir import confianza_por_producto
+
+    porp = pd.DataFrame({"ingenuo": [1.0, 10.0, 10.0], "ingenuo_estacional": [0.5, 12, 12],
+                         "sarima": [1.2, 8.0, 11.0], "lightgbm": [1.1, 9.0, 9.0]}, index=["arroz", "papa", "tomate"])
+    c = confianza_por_producto(porp, "lightgbm")
+    assert c.loc["arroz", "confianza"] == "baja"                      # el estacional no cuenta como modelo
+    assert c.loc["papa", "confianza"] == "normal" and c.loc["tomate", "confianza"] == "normal"
+    assert c.loc["papa", "mejor_modelo"] == "sarima"
+
+
+def test_el_afinado_no_ve_la_prueba_ni_la_validacion():
+    from modelado.afinar import datos_de_afinado
+
+    d = dataset(n=200)                                   # ambas terminan el mismo mes, como en el MAGA
+    d = d[(d["producto_id"] == "a") | (d["fecha"] >= d["fecha"].min() + pd.DateOffset(months=120))]
+    p = E.definir_periodos(d)
+    a = datos_de_afinado(d)
+    assert a["fecha"].max() < p["inicio_prueba"].min()
+    assert set(a["producto_id"]) == {"a"}               # "b" no tiene historia suficiente antes
+
+
+def test_validacion_final_se_aplica_una_sola_vez(datos, tmp_path):
+    from modelado.elegir import validar
+
+    class Contador(E.Ingenuo):
+        nombre = "contador"
+        veces = 0
+
+        def entrenar(self, d):
+            Contador.veces += 1
+            super().entrenar(d)
+
+    v1 = validar(Contador(), datos, destino=tmp_path)
+    v2 = validar(Contador(), datos, destino=tmp_path)
+    assert Contador.veces == 1 and len(v1) == len(v2) == 6

@@ -78,20 +78,27 @@ def comparar(modelos: list[str], dataset: pd.DataFrame, destino: Path = E.DESTIN
         print(f"{nombre:<20} MAPE {f['mape']:5.1f} %  cobertura {f['cobertura_80']:4.0f} %  "
               f"mejora vs ingenuo {f['mejora_vs_ingenuo_pct']:6.1f} %  ({f['minutos']:.1f} min)", flush=True)
     tabla = pd.DataFrame(filas).set_index("modelo")
+    porp = pd.DataFrame(por_producto)
     destino.mkdir(parents=True, exist_ok=True)
+    # Si se corrieron solo algunos modelos, se actualizan sus filas y se conservan las de los demás.
+    if (destino / "comparacion.csv").exists():
+        previa = pd.read_csv(destino / "comparacion.csv", index_col="modelo")
+        tabla = pd.concat([previa.drop(index=tabla.index, errors="ignore"), tabla])
+        previa_p = pd.read_csv(destino / "comparacion_por_producto.csv", index_col=0)
+        porp = pd.concat([previa_p.drop(columns=porp.columns, errors="ignore"), porp], axis=1)
+    orden = [m for m in ORDEN if m in tabla.index] + [m for m in tabla.index if m not in ORDEN]
+    tabla = tabla.loc[orden]
     tabla.round(3).to_csv(destino / "comparacion.csv", lineterminator="\n")
-    pd.DataFrame(por_producto).round(3).to_csv(destino / "comparacion_por_producto.csv", lineterminator="\n")
+    porp[[m for m in orden if m in porp.columns]].round(3).to_csv(destino / "comparacion_por_producto.csv",
+                                                                   lineterminator="\n")
     return tabla
 
 
-def ganador(tabla: pd.DataFrame, tolerancia: float = 0.01) -> str | None:
-    """Entre los que no son línea base y mejoran al ingenuo, el de menor MAPE. Si otros quedan a menos de
-    `tolerancia` (1 %) de ese MAPE, es un empate práctico y gana el más simple: el primero en ORDEN."""
-    candidatos = tabla[~tabla.index.isin(LINEAS_BASE) & (tabla["mejora_vs_ingenuo_pct"] > 0)]
-    if candidatos.empty:
-        return None
-    empatados = candidatos[candidatos["mape"] <= candidatos["mape"].min() * (1 + tolerancia)].index
-    return min(empatados, key=lambda m: ORDEN.index(m) if m in ORDEN else len(ORDEN))
+def ganador(tabla: pd.DataFrame) -> str | None:
+    """El ganador según el criterio de modelado.elegir (MAPE, cobertura cercana a 80 %, simplicidad)."""
+    from modelado.elegir import elegir
+
+    return elegir(tabla)[0]
 
 
 def main(argv: list[str] | None = None) -> None:
