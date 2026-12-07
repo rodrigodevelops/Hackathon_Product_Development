@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import cliente
-from formato import mes_corto, mes_largo, nombre_corto, porcentaje, quetzales
+from formato import delta_de_precio, mes_corto, mes_largo, nombre_corto, porcentaje, quetzales
 from graficas import costo_menu
 
 # Ejemplo de un comedor escolar; el usuario lo cambia a su gusto.
@@ -74,7 +74,7 @@ final = d["meses"][-1]
 m1, m2, m3 = st.columns(3)
 m1.metric(f"Con los últimos precios reales ({mes_largo(d['ultimo_dato_real'])})", quetzales(d["costo_actual"]))
 m2.metric(f"Esperado en {mes_largo(final['mes'])}", quetzales(final["costo"]),
-          delta=porcentaje(final["costo"] / d["costo_actual"] - 1), delta_color="inverse")
+          **delta_de_precio(final["costo"] / d["costo_actual"] - 1))
 # Sin centavos: con totales grandes el rango no cabe en la tarjeta.
 m3.metric("Rango probable", f"Q{final['lim_inf']:,.0f} – Q{final['lim_sup']:,.0f}")
 

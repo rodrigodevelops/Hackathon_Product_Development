@@ -15,6 +15,21 @@ def porcentaje(cambio: float, signo: bool = True) -> str:
     return f"{cambio * 100:{'+' if signo else ''}.1f} %"
 
 
+# Por debajo de esto (0.05 %) el cambio se muestra como "sin cambio".
+CAMBIO_CERO = 0.0005
+
+
+def delta_de_precio(cambio: float) -> dict:
+    """Argumentos de st.metric para un cambio de precio o costo (0.12 = 12 %).
+
+    Subir es malo para quien compra: rojo con ↑; bajar, verde con ↓. Sin cambio,
+    gris y sin flecha. Antes, 0 % se mostraba como "↑ +0.0 %" en rojo, como si
+    subiera, porque Streamlit toma el texto "+0.0 %" como positivo."""
+    if abs(cambio) < CAMBIO_CERO:
+        return {"delta": "sin cambio", "delta_color": "off", "delta_arrow": "off"}
+    return {"delta": porcentaje(cambio), "delta_color": "inverse"}
+
+
 def mes_largo(mes: str) -> str:
     """'2026-07' -> 'julio 2026'."""
     anio, m = mes.split("-")

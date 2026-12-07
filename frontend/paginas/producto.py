@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import cliente
-from formato import descripcion_modelo, mes_largo, nombre_corto, porcentaje, quetzales
+from formato import delta_de_precio, descripcion_modelo, mes_largo, nombre_corto, quetzales
 from graficas import historial_y_pronostico
 
 RANGOS = {"2 años": 2, "5 años": 5, "10 años": 10, "Todo": None}
@@ -53,7 +53,7 @@ final = pron["pronostico"][-1]
 m1, m2, m3 = st.columns(3)
 m1.metric(f"Último precio real ({mes_largo(pron['ultimo_dato_real'])})", quetzales(ultimo))
 m2.metric(f"Esperado en {mes_largo(final['mes'])}", quetzales(final["precio"]),
-          delta=porcentaje(final["precio"] / ultimo - 1), delta_color="inverse")
+          **delta_de_precio(final["precio"] / ultimo - 1))
 m3.metric("Rango probable", f"{quetzales(final['lim_inf'])} – {quetzales(final['lim_sup'])}")
 
 # --- Explicación en lenguaje sencillo (LLM) ----------------------------------

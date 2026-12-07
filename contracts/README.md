@@ -120,3 +120,5 @@ La API carga `models:/precio_alerta@champion` y llama a `predict()` así:
   ingenuo en esa serie), la API usa el ingenuo para ese producto.
 - La API revisa cada 5 minutos si el alias `champion` cambió de versión y, si
   cambió, carga la nueva sin reiniciar.
+- Pasos para conectar el modelo final (registro, entrada y salida, librerías y
+  cómo probarlo): [`integracion-modelo.md`](integracion-modelo.md).
