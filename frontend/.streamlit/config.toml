@@ -7,8 +7,9 @@
 # algo. Contraste revisado (WCAG AA): texto principal ~14:1, secundario >5:1.
 
 [client]
-# Sin el botón "Deploy" ni las opciones de desarrollador en la esquina superior.
-toolbarMode = "minimal"
+# Sin el botón "Deploy" ni las opciones de desarrollador, pero con el menú ⋮ >
+# Settings para elegir tema claro, oscuro o el del sistema ("minimal" lo ocultaba).
+toolbarMode = "viewer"
 
 [server]
 # Sirve frontend/static/ (fuente y logo) en app/static/: no depende de internet.
