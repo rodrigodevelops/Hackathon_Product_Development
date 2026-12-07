@@ -109,3 +109,11 @@ def test_clave_de_ingesta(monkeypatch):
     with pytest.raises(cliente.ClaveRequerida):
         cliente.cancelar_ingesta("api__20261206T150000", clave="secreta")
     assert enviadas == [None, {"Authorization": "Bearer secreta"}]
+
+
+def test_delta_sin_cambio_no_parece_subida():
+    from formato import delta_de_precio
+    assert delta_de_precio(0.0) == {"delta": "sin cambio", "delta_color": "off", "delta_arrow": "off"}
+    assert delta_de_precio(0.0004)["delta"] == "sin cambio"
+    assert delta_de_precio(0.158) == {"delta": "+15.8 %", "delta_color": "inverse"}
+    assert delta_de_precio(-0.094) == {"delta": "-9.4 %", "delta_color": "inverse"}
