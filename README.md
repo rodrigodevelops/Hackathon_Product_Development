@@ -278,7 +278,7 @@ solo habla con la API. Todos los endpoints se pueden probar desde
 | **Mi menú** | Lista de compras editable y su costo hoy y en los próximos meses, con escenario opcional. |
 | **¿Y si...?** | Cómo cambiaría el pronóstico si se repitiera un evento pasado (bloqueos, tormentas, COVID) o si los precios subieran o bajaran. |
 | **Pregúntale** | Chat en lenguaje natural sobre precios, pronósticos y escenarios. |
-| **Actualizar datos** (menú lateral) | Lanza la ingesta en Airflow, muestra el avance de cada tarea y permite cancelarla. |
+| **Actualizar datos** (menú lateral, sección plegada "Administración") | Lanza la ingesta en Airflow, muestra el avance de cada tarea y permite cancelarla. |
 
 ### Endpoints
 
