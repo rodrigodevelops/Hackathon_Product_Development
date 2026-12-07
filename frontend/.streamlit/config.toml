@@ -1,0 +1,72 @@
+# Identidad visual de PrecioAlerta GT. Streamlit lee este archivo porque está en
+# la carpeta del script principal (frontend/), así que vale igual en tu máquina
+# y en Docker.
+#
+# Color de marca: verde oscuro "de mercado". El rojo queda reservado para "el
+# precio sube" y el verde claro para "baja", así los colores siempre significan
+# algo. Contraste revisado (WCAG AA): texto principal ~14:1, secundario >5:1.
+
+[client]
+# Sin el botón "Deploy" ni las opciones de desarrollador, pero con el menú ⋮ >
+# Settings para elegir tema claro, oscuro o el del sistema ("minimal" lo ocultaba).
+toolbarMode = "viewer"
+
+[server]
+# Sirve frontend/static/ (fuente y logo) en app/static/: no depende de internet.
+enableStaticServing = true
+
+[theme]
+font = "Nunito Sans, sans-serif"
+headingFont = "Nunito Sans, sans-serif"
+headingFontWeights = [800, 750, 700, 700, 700, 700]
+headingFontSizes = ["2.4rem", "1.6rem", "1.25rem"]
+baseFontSize = 16
+baseRadius = "0.75rem"
+buttonRadius = "full"
+showWidgetBorder = true
+showSidebarBorder = false
+metricValueFontWeight = 750
+linkUnderline = false
+paddingTop = "2.5rem"
+# Mismos colores de series que las gráficas: azul real, naranja pronóstico, aqua escenario.
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[[theme.fontFaces]]
+family = "Nunito Sans"
+url = "app/static/fuentes/NunitoSans-variable-latin.woff2"
+weight = "400 800"
+style = "normal"
+
+[theme.light]
+primaryColor = "#1E6B4B"
+backgroundColor = "#FBFAF6"
+secondaryBackgroundColor = "#F1F3EE"
+textColor = "#1D2B24"
+borderColor = "#DCE2DB"
+dataframeHeaderBackgroundColor = "#F1F3EE"
+linkColor = "#1E6B4B"
+redColor = "#B4232F"
+greenColor = "#1E7D4F"
+blueColor = "#1F5FA8"
+
+[theme.light.sidebar]
+backgroundColor = "#EDF2EC"
+secondaryBackgroundColor = "#E2EAE1"
+borderColor = "#D3DDD2"
+
+[theme.dark]
+primaryColor = "#5CC495"
+backgroundColor = "#111714"
+secondaryBackgroundColor = "#1A221E"
+textColor = "#E6ECE8"
+borderColor = "#2C3832"
+dataframeHeaderBackgroundColor = "#1A221E"
+linkColor = "#5CC495"
+redColor = "#F2919A"
+greenColor = "#7ED5B0"
+blueColor = "#85B8F8"
+
+[theme.dark.sidebar]
+backgroundColor = "#151C18"
+secondaryBackgroundColor = "#1E2722"
+borderColor = "#26302B"

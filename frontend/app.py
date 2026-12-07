@@ -7,9 +7,14 @@ Correr en tu máquina, desde la raíz del repositorio (con la API corriendo):
     streamlit run frontend/app.py
 """
 
+from pathlib import Path
+
 import streamlit as st
 
 import cliente
+from formato import mes_largo
+
+ESTATICOS = Path(__file__).parent / "static"
 
 TAREAS = {"cargar_precios_maga": "Precios del MAGA", "cargar_eventos": "Eventos",
           "cargar_clima": "Clima", "validar_datos": "Validación", "exportar_datos": "Exportación",
@@ -78,30 +83,45 @@ def pedir_clave() -> None:
     st.session_state.ingesta_aviso = ("warning", texto)
 
 
-st.set_page_config(page_title="PrecioAlerta GT", page_icon="🌽", layout="wide")
+st.set_page_config(page_title="PrecioAlerta GT", page_icon=str(ESTATICOS / "icono.svg"), layout="wide")
+st.logo(str(ESTATICOS / "logo.svg"), size="large", icon_image=str(ESTATICOS / "icono.svg"))
 
-paginas = st.navigation([
-    st.Page("paginas/inicio.py", title="Inicio", icon=":material/home:", default=True),
-    st.Page("paginas/producto.py", title="Producto", icon=":material/show_chart:",
-            url_path="producto"),
-    st.Page("paginas/menu.py", title="Mi menú", icon=":material/restaurant_menu:", url_path="menu"),
-    st.Page("paginas/escenarios.py", title="¿Y si...?", icon=":material/science:",
-            url_path="escenarios"),
-    st.Page("paginas/chat.py", title="Pregúntale", icon=":material/chat:", url_path="chat"),
-])
+# Páginas agrupadas por lo que quiere hacer el usuario.
+paginas = st.navigation({
+    "Consultar": [
+        st.Page("paginas/inicio.py", title="Inicio", icon=":material/space_dashboard:", default=True),
+        st.Page("paginas/producto.py", title="Producto", icon=":material/monitoring:",
+                url_path="producto"),
+    ],
+    "Planear": [
+        st.Page("paginas/menu.py", title="Mi menú", icon=":material/shopping_basket:", url_path="menu"),
+        st.Page("paginas/escenarios.py", title="¿Y si...?", icon=":material/thunderstorm:",
+                url_path="escenarios"),
+    ],
+    "Asistente": [
+        st.Page("paginas/chat.py", title="Pregúntale", icon=":material/forum:", url_path="chat"),
+    ],
+})
 
 with st.sidebar:
-    st.markdown("### PrecioAlerta GT")
-    st.caption("Pronóstico de precios de alimentos básicos en Guatemala, "
-               "con datos abiertos del MAGA.")
     lista, detalle = cliente.salud()
     if lista:
-        st.caption(":material/check_circle: Conectado a la API")
+        try:
+            ultimo = max((p["ultimo_dato"] for p in cliente.productos() if p["ultimo_dato"]), default=None)
+        except cliente.ErrorAPI:
+            ultimo = None
+        if ultimo:
+            st.caption(f":material/event_available: Último precio del MAGA: **{mes_largo(ultimo)}**")
     else:
-        st.error(f"La API no está lista en {cliente.API_URL}. "
-                 f"{detalle if detalle else 'No responde.'}", icon=":material/error:")
+        st.error("No hay conexión con el servicio de datos. Intenta de nuevo en unos minutos.",
+                 icon=":material/cloud_off:")
+        st.caption(f"{cliente.API_URL} · {detalle if detalle else 'no responde'}")
+    st.caption("Datos abiertos del MAGA · mercado La Terminal")
 
-    with st.expander("Actualizar datos", icon=":material/cloud_sync:"):
+    st.space("medium")
+    # Función de administración: plegada y al final, fuera de la vista del usuario común.
+    with st.expander("Administración", icon=":material/admin_panel_settings:"):
+        st.markdown("**Actualizar datos**")
         st.caption("Busca los precios más recientes del MAGA, el clima y los eventos, "
                    "y vuelve a entrenar el modelo. Tarda unos minutos.")
         if aviso := st.session_state.pop("ingesta_aviso", None):

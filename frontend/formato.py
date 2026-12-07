@@ -30,10 +30,40 @@ def delta_de_precio(cambio: float) -> dict:
     return {"delta": porcentaje(cambio), "delta_color": "inverse"}
 
 
+# Colores de "sube" y "baja" en las tablas, legibles en tema claro y oscuro.
+COLOR_SUBE, COLOR_BAJA, COLOR_IGUAL = "#D64545", "#2E9E6A", "#7A8A82"
+
+
+def estilo_cambio(valor) -> str:
+    """CSS para una celda con un cambio (0.12 = 12 %): rojo si sube, verde si baja."""
+    if valor is None or valor != valor:   # None o NaN
+        return ""
+    if abs(valor) < CAMBIO_CERO:
+        return f"color: {COLOR_IGUAL}"
+    return f"color: {COLOR_SUBE if valor > 0 else COLOR_BAJA}; font-weight: 700"
+
+
 def mes_largo(mes: str) -> str:
     """'2026-07' -> 'julio 2026'."""
     anio, m = mes.split("-")
     return f"{MESES[int(m) - 1]} {anio}"
+
+
+def sumar_meses(mes: str, n: int) -> str:
+    """'2026-07' + 3 -> '2026-10'."""
+    anio, m = map(int, mes.split("-"))
+    total = anio * 12 + m - 1 + n
+    return f"{total // 12}-{total % 12 + 1:02d}"
+
+
+def cambio_con_flecha(cambio: float | None) -> str:
+    """0.158 -> '▲ +15.8 %', -0.094 -> '▼ -9.4 %', 0 -> '= 0.0 %'. La flecha repite lo
+    que dice el color, para quien no distingue el rojo del verde."""
+    if cambio is None:
+        return "—"
+    if abs(cambio) < CAMBIO_CERO:
+        return "= 0.0 %"
+    return f"{'▲' if cambio > 0 else '▼'} {porcentaje(cambio)}"
 
 
 def mes_corto(mes: str) -> str:
