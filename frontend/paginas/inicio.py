@@ -1,106 +1,144 @@
-"""Inicio: alertas de alza y resumen de todos los productos."""
+"""Inicio: panel con las alertas de alza y el resumen de todos los productos."""
 
 import pandas as pd
 import streamlit as st
 
 import cliente
-from formato import mes_largo, nombre_corto, porcentaje, quetzales
+from formato import (cambio_con_flecha, delta_de_precio, mes_corto, mes_largo, nombre_corto,
+                     quetzales, sumar_meses)
+
+MESES = [1, 2, 3, 4, 5, 6]
+UMBRALES = [0.05, 0.10, 0.15, 0.20, 0.30]
+# Colores de "sube" y "baja" en la tabla, legibles en tema claro y oscuro.
+COLOR_SUBE, COLOR_BAJA, COLOR_IGUAL = "#D64545", "#2E9E6A", "#7A8A82"
 
 
 def resumen(productos: list[dict], meses: int) -> pd.DataFrame:
-    """Una fila por producto: último precio, cambios recientes y precio esperado."""
+    """Una fila por producto: último precio, cambio en un año, tendencia y precio esperado."""
     filas = []
     for p in productos:
         hist = cliente.precios(p["id"])["precios"]
         pron = cliente.pronostico(p["id"], meses)
         ultimo = hist[-1]["precio"]
-        anterior = hist[-2]["precio"] if len(hist) > 1 else None
         hace_un_anio = hist[-13]["precio"] if len(hist) > 12 else None
         esperado = pron["pronostico"][-1]["precio"]
         filas.append({
             "id": p["id"],
             "Producto": nombre_corto(p["nombre"]),
-            "Grupo": p["grupo"],
             "Unidad": p["unidad"],
-            "Último precio": ultimo,
-            "vs. mes anterior": ultimo / anterior - 1 if anterior else None,
-            "vs. hace un año": ultimo / hace_un_anio - 1 if hace_un_anio else None,
-            "Precio esperado": esperado,
+            "Precio hoy": ultimo,
+            "Tendencia": [x["precio"] for x in hist[-24:]],
+            "En un año": ultimo / hace_un_anio - 1 if hace_un_anio else None,
+            "Esperado": esperado,
             "Cambio esperado": esperado / ultimo - 1,
-            "Últimos 24 meses": [x["precio"] for x in hist[-24:]],
             "Modelo": pron["modelo"],
         })
     return pd.DataFrame(filas)
 
 
-st.title("¿Qué va a subir?")
-st.caption("Precios al mayorista en el mercado La Terminal, publicados por el MAGA, "
-           "y su pronóstico para los próximos meses.")
+def color_de_cambio(valor) -> str:
+    if valor is None or pd.isna(valor):
+        return ""
+    if abs(valor) < 0.0005:
+        return f"color: {COLOR_IGUAL}"
+    return f"color: {COLOR_SUBE if valor > 0 else COLOR_BAJA}; font-weight: 700"
 
+
+def tarjeta_alerta(a: dict, tendencia: list[float]) -> None:
+    with st.container(border=True):
+        st.markdown(f"**{nombre_corto(a['nombre'])}**")
+        st.badge(a["unidad"], icon=":material/scale:", color="gray")
+        st.metric(f"Esperado en {mes_largo(a['mes'])}", quetzales(a["precio_esperado"]),
+                  chart_data=tendencia + [a["precio_esperado"]], chart_type="area",
+                  **delta_de_precio(a["cambio"]))
+        st.caption(f"Hoy: {quetzales(a['precio_actual'])}")
+
+
+# --- Datos ---------------------------------------------------------------------
 try:
     productos = cliente.productos()
 except cliente.ErrorAPI as e:
     st.error(str(e), icon=":material/error:")
     st.stop()
-
 if not productos:
-    st.warning("Todavía no hay datos cargados. Corre la actualización de datos en Airflow.",
-               icon=":material/warning:")
+    st.warning("Todavía no hay datos cargados. Pide a quien administra la app que los actualice.",
+               icon=":material/hourglass_empty:")
     st.stop()
-
 ultimo_dato = max(p["ultimo_dato"] for p in productos if p["ultimo_dato"])
 
-c1, c2 = st.columns(2)
-meses = c1.select_slider("Horizonte del pronóstico", options=[1, 2, 3, 4, 5, 6], value=3,
-                         format_func=lambda m: f"{m} {'mes' if m == 1 else 'meses'}")
-umbral = c2.select_slider("Avisar si el precio sube al menos", options=[0.05, 0.10, 0.15, 0.20, 0.30],
-                          value=0.10, format_func=lambda u: f"{u:.0%}")
+# --- Encabezado ----------------------------------------------------------------
+titulo, ajustes = st.columns([4, 1], vertical_alignment="bottom")
+with titulo:
+    st.title("¿Qué va a subir?")
+    st.caption("Precios al mayorista del mercado La Terminal y lo que se espera en los próximos meses.")
+with ajustes.popover("Ajustes", icon=":material/tune:", width="stretch"):
+    meses = st.select_slider("¿Cuántos meses quieres ver?", options=MESES, value=3, key="inicio_meses",
+                             format_func=lambda m: f"{m} {'mes' if m == 1 else 'meses'}")
+    umbral = st.select_slider("Avisarme si el precio sube al menos", options=UMBRALES, value=0.10,
+                              key="inicio_umbral", format_func=lambda u: f"{u:.0%}")
 
-st.info(f"El MAGA publica con unos meses de retraso: el último precio real es de "
-        f"**{mes_largo(ultimo_dato)}**, y el pronóstico cubre los {meses} meses siguientes.",
-        icon=":material/info:")
+fin = sumar_meses(ultimo_dato, meses)
+with st.container(horizontal=True, gap="small"):
+    st.badge(f"Último precio real: {mes_largo(ultimo_dato)}", icon=":material/event_available:",
+             color="gray", help="El MAGA publica sus precios con unos meses de retraso.")
+    st.badge(f"Pronóstico: {mes_corto(sumar_meses(ultimo_dato, 1))} a {mes_corto(fin)}",
+             icon=":material/insights:", color="green",
+             help="El pronóstico empieza el mes siguiente al último precio real.")
 
-# --- Alertas -----------------------------------------------------------------
-st.subheader("Alertas de alza")
 try:
-    with st.spinner("Calculando pronósticos..."):
-        datos_alertas = cliente.alertas(umbral, meses)
+    with st.spinner("Preparando el resumen..."):
+        alertas = cliente.alertas(umbral, meses)["alertas"]
         tabla = resumen(productos, meses)
 except cliente.ErrorAPI as e:
     st.error(str(e), icon=":material/error:")
     st.stop()
 
-alertas = datos_alertas["alertas"]
-if alertas:
-    columnas = st.columns(min(len(alertas), 3))
-    for i, a in enumerate(alertas):
-        with columnas[i % len(columnas)].container(border=True):
-            st.markdown(f":material/trending_up: **{nombre_corto(a['nombre'])}**")
-            st.metric(f"Precio esperado en {mes_largo(a['mes'])}", quetzales(a["precio_esperado"]),
-                      delta=porcentaje(a["cambio"]), delta_color="inverse")
-            st.caption(f"Hoy: {quetzales(a['precio_actual'])} por {a['unidad'].lower()}")
+# --- Cifras clave ----------------------------------------------------------------
+mayor = tabla.loc[tabla["Cambio esperado"].idxmax()]
+k1, k2, k3 = st.columns(3)
+k1.metric("Productos que seguimos", len(tabla), border=True, height="stretch")
+k2.metric(f"Suben {umbral:.0%} o más", len(alertas), border=True, height="stretch",
+          help=f"Productos cuyo precio esperado sube al menos {umbral:.0%} en los próximos {meses} meses.")
+if mayor["Cambio esperado"] >= 0.0005:
+    k3.metric("Mayor alza esperada", cambio_con_flecha(mayor["Cambio esperado"]), border=True, height="stretch",
+              delta=mayor["Producto"], delta_color="off", delta_arrow="off")
 else:
-    st.success(f"Ningún producto sube {umbral:.0%} o más en los próximos {meses} meses.",
-               icon=":material/check_circle:")
-    if (tabla["Modelo"] == "ingenuo").all():
-        st.caption("Por ahora los pronósticos usan el modelo ingenuo, que repite el último "
-                   "precio y por eso no anticipa alzas. Las alertas aparecerán cuando el "
-                   "modelo entrenado esté disponible.")
+    k3.metric("Mayor alza esperada", "Ninguna", border=True, height="stretch",
+              help="Ningún producto sube en el pronóstico de estos meses.")
 
-# --- Resumen ------------------------------------------------------------------
+# --- Alertas ------------------------------------------------------------------------
+st.subheader("Alertas de alza")
+if alertas:
+    tendencias = dict(zip(tabla["id"], tabla["Tendencia"]))
+    columnas = st.columns(3)
+    for i, a in enumerate(alertas):
+        with columnas[i % 3]:
+            tarjeta_alerta(a, tendencias.get(a["producto"], [])[-12:])
+else:
+    with st.container(border=True):
+        st.markdown(f":material/check_circle: **Sin alertas por ahora.** Ningún producto sube "
+                    f"{umbral:.0%} o más en los próximos {meses} meses.")
+        if (tabla["Modelo"] == "ingenuo").all():
+            st.caption("Los pronósticos todavía usan un modelo simple que repite el último precio, "
+                       "por eso no anticipan alzas. Las alertas aparecerán con el modelo entrenado.")
+
+# --- Todos los productos --------------------------------------------------------------
 st.subheader("Todos los productos")
-st.caption("Selecciona una fila para ver su historial y pronóstico.")
+st.caption("Toca una fila para ver el historial y el pronóstico del producto.")
+vista = tabla.drop(columns=["id", "Modelo"]).rename(columns={"Esperado": f"Esperado en {mes_corto(fin)}"})
+estilo = (vista.style
+          .format({"En un año": cambio_con_flecha, "Cambio esperado": cambio_con_flecha})
+          .map(color_de_cambio, subset=["En un año", "Cambio esperado"]))
 seleccion = st.dataframe(
-    tabla.drop(columns=["id", "Modelo"]),
-    hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+    estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
     column_config={
-        "Último precio": st.column_config.NumberColumn(format="Q%,.2f"),
-        "Precio esperado": st.column_config.NumberColumn(
-            format="Q%,.2f", help=f"Precio pronosticado para dentro de {meses} meses"),
-        "vs. mes anterior": st.column_config.NumberColumn(format="percent"),
-        "vs. hace un año": st.column_config.NumberColumn(format="percent"),
-        "Cambio esperado": st.column_config.NumberColumn(format="percent"),
-        "Últimos 24 meses": st.column_config.LineChartColumn(width="small"),
+        "Precio hoy": st.column_config.NumberColumn(format="Q%,.2f", help="Último precio real"),
+        "Tendencia": st.column_config.LineChartColumn(width="small", color="#257de0",
+                                                      help="Precio real de los últimos 2 años"),
+        "En un año": st.column_config.TextColumn(help="Cambio del precio frente a hace 12 meses"),
+        f"Esperado en {mes_corto(fin)}": st.column_config.NumberColumn(
+            format="Q%,.2f", help=f"Precio pronosticado para {mes_largo(fin)}"),
+        "Cambio esperado": st.column_config.TextColumn(help="Cambio esperado frente al precio de hoy"),
     },
 )
 if seleccion.selection.rows:
