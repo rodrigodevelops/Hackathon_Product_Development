@@ -34,7 +34,8 @@ NOMBRE_MODELO = "precio_alerta"
 ALIAS = "champion"
 RAIZ = Path(__file__).resolve().parent
 # Lo mínimo del paquete modelado que necesita el pyfunc para cargarse (ver servir.py).
-CODIGO = ["__init__.py", "servir.py", "modelos/__init__.py", "modelos/base.py", "modelos/lightgbm_global.py"]
+CODIGO = ["__init__.py", "servir.py", "explicacion.py", "modelos/__init__.py", "modelos/base.py",
+          "modelos/lightgbm_global.py"]
 PIP = ["mlflow==3.17.2", "lightgbm==4.7.0", "pandas>=2.2", "numpy"]
 
 
@@ -50,6 +51,15 @@ def _paquete(destino: Path) -> Path:
         (destino / "modelado" / archivo).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(RAIZ / archivo, destino / "modelado" / archivo)
     return destino / "modelado"
+
+
+def errores_por_producto(ganador: str) -> dict:
+    """MAPE del ganador y del ingenuo en el backtesting, por producto y horizonte (para la confianza)."""
+    t = pd.read_csv(E.DESTINO / ganador / "metricas_por_producto_horizonte.csv")
+    return {pid: {str(int(f["horizonte"])): {"mape": round(float(f["mape"]), 2),
+                                             "mape_ingenuo": round(float(f["mape_ingenuo"]), 2)}
+                  for _, f in g.iterrows()}
+            for pid, g in t.groupby("producto_id")}
 
 
 def corrida_backtesting(ganador: str) -> str | None:
@@ -126,7 +136,8 @@ def registrar(dataset: pd.DataFrame, con_champion: bool = True, forzar: bool = F
     with tempfile.TemporaryDirectory() as tmp, mlflow.start_run(run_name=f"modelo final · {ganador}") as run:
         tmp = Path(tmp)
         artefactos = exportar(modelo, dataset, productos, tmp / "artefactos",
-                              extra={"ganador": ganador, "run_backtesting": run_bt or ""})
+                              extra={"ganador": ganador, "run_backtesting": run_bt or "",
+                                     "errores": errores_por_producto(ganador)})
         ejemplo = pd.DataFrame({"producto_id": [productos[0]] * 3, "horizonte": [1, 2, 3]})
         salida_ej = esperado[esperado["producto_id"] == productos[0]][
             ["producto_id", "fecha", "precio", "lim_inf", "lim_sup"]].reset_index(drop=True)

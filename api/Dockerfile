@@ -13,6 +13,10 @@ COPY api/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 COPY contracts/ ./contracts/
+# Reglas compartidas con el modelado (solo biblioteca estándar): alertas calibradas,
+# escenarios y el contexto para el LLM.
+COPY modelado/__init__.py modelado/alertas.py modelado/alertas.json modelado/escenarios.py \
+     modelado/explicacion.py ./modelado/
 COPY api/ ./api/
 
 # No correr como root dentro del contenedor.

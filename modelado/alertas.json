@@ -1,0 +1,24 @@
+{
+  "regla": {
+    "umbral": 0.1,
+    "margen": 0.2,
+    "nivel_alto": 0.2,
+    "horizonte": 1
+  },
+  "calibracion": {
+    "modelo": "lightgbm_afinado",
+    "origenes": "2023-04 a 2026-03",
+    "pronosticos": 706,
+    "productos": 20,
+    "alza_real": 0.1,
+    "alertas": 61.0,
+    "precision": 0.7049,
+    "subio": 0.8033,
+    "sensibilidad": 0.256,
+    "alertas_mes_promedio": 1.6944,
+    "alertas_mes_max": 5.0,
+    "meses_con_alerta_pct": 83.3333,
+    "oportunidades": 51.0,
+    "precision_baja": 0.6667
+  }
+}

@@ -56,17 +56,42 @@ class Alerta(BaseModel):
     producto: str
     nombre: str
     unidad: str
-    mes: str = Field(pattern=MES, description="Mes con la mayor alza esperada")
+    mes: str = Field(pattern=MES, description="Mes pronosticado (el siguiente al último dato real)")
     precio_actual: float = Field(description="Último precio real")
     precio_esperado: float
     cambio: float = Field(description="Cambio relativo: 0.12 = 12 % más caro")
     modelo: str
+    tipo: Literal["alza", "baja"] = Field(default="alza", description="'baja' = oportunidad de compra")
+    nivel: Literal["alta", "media"] = Field(default="media",
+                                            description="alta: cambio de 20 % o más; media: entre el umbral y 20 %")
+    horizonte: int = Field(default=1, description="Meses después del último dato real")
+    lim_inf: float | None = Field(default=None, description="Intervalo del pronóstico en ese mes")
+    lim_sup: float | None = None
+    confianza: Literal["normal", "baja"] = "normal"
+
+
+class ReglaAlerta(BaseModel):
+    """La regla con que se emiten las alertas y cómo le fue en el backtesting (modelado/alertas.json)."""
+    umbral: float = Field(description="Alza (o baja) esperada mínima a 1 mes: 0.10 = 10 %")
+    margen: float | None = Field(description="El intervalo no puede prever una baja (o alza) mayor que esto; "
+                                             "None = sin esta condición")
+    nivel_alto: float = Field(description="Desde este cambio, el nivel es 'alta'")
+    horizonte: int
+    descripcion: str
+    precision: float | None = Field(default=None, description="De las alertas del backtesting, las que "
+                                                              "subieron 10 % o más")
+    sensibilidad: float | None = Field(default=None, description="De las alzas reales de 10 % o más, las "
+                                                                 "que se alertaron")
+    alertas_mes_promedio: float | None = None
 
 
 class Alertas(BaseModel):
     umbral: float
     meses: int
-    alertas: list[Alerta] = Field(description="Ordenadas de mayor a menor alza")
+    alertas: list[Alerta] = Field(description="Alzas, ordenadas de mayor a menor; vacía si no hay")
+    oportunidades: list[Alerta] = Field(default_factory=list,
+                                        description="Bajas (oportunidad de compra), de mayor a menor baja")
+    regla: ReglaAlerta | None = None
 
 
 # --- LLM: /explain y /chat ---------------------------------------------------
@@ -74,6 +99,40 @@ class Alertas(BaseModel):
 class SolicitudExplicacion(BaseModel):
     producto: str = Field(examples=["tomate"])
     meses: int = Field(default=3, ge=1, le=6)
+
+
+class InfluenciaVariable(BaseModel):
+    variable: str = Field(examples=["estacionalidad"])
+    descripcion: str
+    efecto_pct: float = Field(description="Cuánto movió el precio esperado, en %: importancia SHAP de "
+                                          "LightGBM (6.0 = +6 %)")
+
+
+class ComparacionHistorica(BaseModel):
+    mes: str = Field(pattern=MES, description="Mes pronosticado")
+    mes_anio_pasado: str = Field(pattern=MES)
+    precio_mismo_mes_anio_pasado: float | None
+    promedio_mismo_mes_3_anios: float | None
+    anios_promedio: list[int]
+
+
+class ConfianzaPronostico(BaseModel):
+    nivel: Literal["alta", "media", "baja"]
+    horizonte: int
+    error_promedio_pct: float | None = Field(description="MAPE del backtesting en este producto y horizonte")
+    error_ingenuo_pct: float | None = Field(description="El de repetir el último precio, como referencia")
+    texto: str
+
+
+class ContextoExplicacion(BaseModel):
+    """Datos verificables para que el LLM explique el pronóstico del primer mes sin inventar."""
+    horizonte: int
+    variables: list[InfluenciaVariable] = Field(
+        description="Las que más influyeron; vacía si se usa el modelo ingenuo")
+    cambio_base_pct: float | None = Field(default=None, description="Cambio típico del modelo antes de "
+                                                                    "ver las variables (SHAP)")
+    comparacion: ComparacionHistorica
+    confianza: ConfianzaPronostico
 
 
 class Explicacion(BaseModel):
@@ -86,6 +145,7 @@ class Explicacion(BaseModel):
         description="Cifras del texto que no salen de los datos; vacío si todo cuadra")
     generado_por: str = Field(description="'llm:<modelo>' o 'plantilla' si el LLM no está disponible")
     pronostico: Pronostico
+    contexto: ContextoExplicacion | None = Field(default=None, description="None si no se pudo armar")
 
 
 class MensajeChat(BaseModel):
@@ -149,6 +209,18 @@ class SolicitudEscenario(ParametrosEscenario):
     meses: int = Field(default=6, ge=1, le=6)
 
 
+class RevisionEscenario(BaseModel):
+    """La revisión del efecto del evento en un producto antes de mostrarlo (modelado/escenarios.py)."""
+    direccion_ok: bool | None = Field(description="None si el evento no tiene dirección esperada")
+    senal: Literal["clara", "dentro de la variación normal"] | None = Field(
+        description="Si el desvío del evento es mayor que el de los años normales")
+    efecto_maximo_pct: float | None = None
+    cambio_real_pct: float | None = Field(default=None, description="Cambio real del precio en el evento")
+    razon_vs_historia: float | None = None
+    mostrado: bool = Field(description="False si no pasó la revisión: se muestra el pronóstico normal")
+    motivo: str | None = None
+
+
 class ImpactoProducto(BaseModel):
     producto: str
     nombre: str
@@ -162,12 +234,16 @@ class ImpactoProducto(BaseModel):
     escenario: list[PuntoPronostico] = Field(description="Pronóstico con el escenario")
     mes_mayor_impacto: str | None = Field(default=None, pattern=MES)
     cambio_maximo: float = Field(description="El impacto de mayor tamaño, con su signo")
+    revision: RevisionEscenario | None = Field(default=None, description="Solo en eventos")
 
 
 class ResultadoEscenario(BaseModel):
     escenario: Escenario
     metodo: str = Field(description="Cómo se calculó, en lenguaje sencillo")
     productos: list[ImpactoProducto]
+    confianza: Literal["baja"] | None = Field(default=None, description="'baja' en los eventos; None en "
+                                                                       "'personalizado'")
+    advertencia: str | None = Field(default=None, description="Para que la interfaz y el LLM lo digan")
 
 
 class ItemMenu(BaseModel):

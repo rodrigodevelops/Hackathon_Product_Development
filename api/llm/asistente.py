@@ -265,10 +265,15 @@ def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador
     info = repo.producto(producto)
     nombre = info.nombre.split(",")[0].strip().lower()
     rec = recomendacion(pron)
+    try:
+        contexto = servicios.contexto(repo, modelo, pron)
+    except Exception:   # el contexto ayuda, pero sin él la explicación sigue
+        log.exception("No se pudo armar el contexto de %s", producto)
+        contexto = None
 
     def _plantilla() -> Explicacion:
         return Explicacion(producto=producto, recomendacion=rec, resumen=plantilla(nombre, pron, rec),
-                           generado_por="plantilla", pronostico=pron)
+                           generado_por="plantilla", pronostico=pron, contexto=contexto)
 
     if cliente is None:
         return _plantilla()
@@ -279,14 +284,23 @@ def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador
              "pronostico": [p.model_dump() for p in pron.pronostico],
              "ultimos_12_meses": [{"mes": f.strftime("%Y-%m"), "precio": p} for f, p in hist],
              "recomendacion": _TEXTO_RECOMENDACION[rec]}
+    if contexto is not None:
+        datos["por_que"] = {
+            "variables_que_mas_influyeron_en_el_primer_mes": [
+                {"variable": v.variable, "que_es": v.descripcion, "efecto_porcentaje": v.efecto_pct}
+                for v in contexto.variables],
+            "mismo_mes_otros_anios": contexto.comparacion.model_dump(),
+            "confianza": contexto.confianza.texto}
     historial = [
         SystemMessage(prompt_sistema(repo)),
         HumanMessage(
             "Explica este pronóstico a alguien que compra para un comedor escolar o una tienda, en 3 a 5 "
             "oraciones. Incluye el último precio real, el precio esperado y su rango, y la recomendación "
             "tal como viene (no la cambies). Usa solo cifras de estos datos, sin hacer cuentas nuevas. "
-            "Menciona en pocas palabras el tipo de pronóstico tal como viene en los datos. Responde solo con la "
-            f"explicación, sin títulos.\n\nDatos:\n{json.dumps(datos, ensure_ascii=False)}"),
+            "Menciona en pocas palabras el tipo de pronóstico tal como viene en los datos. Si vienen datos en "
+            "'por_que', explica en una oración las 1 o 2 variables de mayor efecto (con su porcentaje), compara "
+            "con el precio del mismo mes del año pasado si existe, y di la confianza tal como viene. Responde "
+            "solo con la explicación, sin títulos.\n\nDatos:\n{json.dumps(datos, ensure_ascii=False)}"),
     ]
     permitidas = numeros_en_json(datos)
     sistema = historial[0]
@@ -299,7 +313,7 @@ def explicar(producto: str, meses: int, repo: Repositorio, modelo: Pronosticador
         faltan = no_verificadas(texto, permitidas)
         if texto and not faltan:
             return Explicacion(producto=producto, recomendacion=rec, resumen=texto,
-                               generado_por=f"llm:{nombre_modelo()}", pronostico=pron)
+                               generado_por=f"llm:{nombre_modelo()}", pronostico=pron, contexto=contexto)
         historial[0] = _con_aviso(sistema, faltan)   # nuevo intento, sin la respuesta anterior
     log.warning("La explicación del LLM no pasó la verificación (%s); se usa la plantilla", faltan)
     return _plantilla()

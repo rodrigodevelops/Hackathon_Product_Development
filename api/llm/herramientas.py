@@ -103,19 +103,23 @@ class Herramientas:
         return self._registrar("consultar_pronostico", datos)
 
     def consultar_alertas(self, umbral_porcentaje: float = 10, meses: int = 3) -> str:
-        """Productos cuyo precio esperado sube al menos 'umbral_porcentaje' en los próximos
-        'meses', ordenados de mayor a menor alza. umbral_porcentaje: en porcentaje, de 1 a 100
-        (10 = alza de 10 % o más). meses: de 1 a 6."""
+        """Alertas para el mes siguiente al último dato real: productos cuyo precio esperado sube al
+        menos 'umbral_porcentaje' (con nivel 'alta' desde 20 %), y oportunidades de compra (bajas).
+        Los productos de baja confianza nunca se alertan. umbral_porcentaje: en porcentaje, de 1 a 100
+        (10 = alza de 10 % o más). meses: de 1 a 6 (la regla mira el primer mes)."""
         # En porcentaje porque así habla el usuario. Antes era una fracción (0.10) y un
         # "10" se recortaba en silencio a 100 %: respondía que no había alzas.
         errores = _fuera_de_rango(umbral_porcentaje=(umbral_porcentaje, 1, 100), meses=(meses, 1, 6))
         if errores:
             return self._registrar("consultar_alertas", {"error": errores})
         a = servicios.alertas(self.repo, self.modelo, umbral_porcentaje / 100, int(meses))
+        def limpia(x):
+            return {**x.model_dump(exclude={"cambio", "modelo", "confianza", "tipo"}),
+                    "cambio_porcentaje": round(x.cambio * 100, 1)}
         return self._registrar("consultar_alertas", {
-            "umbral_porcentaje": umbral_porcentaje, "meses": a.meses,
-            "alertas": [{**x.model_dump(exclude={"cambio", "modelo"}),
-                         "cambio_porcentaje": round(x.cambio * 100, 1)} for x in a.alertas]})
+            "umbral_porcentaje": umbral_porcentaje, "meses": a.meses, "regla": a.regla.descripcion,
+            "alertas": [limpia(x) for x in a.alertas],
+            "oportunidades_de_compra": [limpia(x) for x in a.oportunidades]})
 
     def listar_escenarios(self) -> str:
         """Eventos pasados que se pueden simular (bloqueos, tormentas, COVID...), con su id.
@@ -152,6 +156,12 @@ class Herramientas:
                  "pronostico_normal": [x.model_dump() for x in p.base],
                  "pronostico_con_escenario": [x.model_dump() for x in p.escenario],
                  "tipo_de_pronostico": tipo_de_pronostico(p.modelo)}
+        if r.advertencia:
+            datos["advertencia"] = r.advertencia
+        if p.revision is not None and not p.revision.mostrado:
+            datos["no_se_aplica"] = p.revision.motivo
+        elif p.revision is not None and p.revision.senal == "dentro de la variación normal":
+            datos["nota"] = "el efecto del evento en este producto no se distingue de la variación de un año normal"
         return self._registrar("simular_escenario", datos)
 
     def calcular(self, expresion: str) -> str:
