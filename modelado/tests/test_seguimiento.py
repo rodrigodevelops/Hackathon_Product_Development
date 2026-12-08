@@ -164,3 +164,40 @@ def test_pyfunc_explica_con_shap(datos, tmp_path):
     esperado = modelo.modelos[1]["precio"].predict(modelo._x(t, 1)[t["fecha"] == t["fecha"].max()])[0]
     assert c["base"] + sum(c["variables"].values()) == pytest.approx(esperado, abs=1e-6)
     assert pm.explicar("b", 1)["variables"] == [] and pm.explicar("a", 4)["servido"] is False
+
+
+def test_pyfunc_pronostica_desde_datos_nuevos(datos, tmp_path):
+    """La API manda los precios de Postgres: con los mismos datos da lo mismo que predict(); con un mes
+    más, el pronóstico parte de ese mes."""
+    from modelado import servicio_pronostico as SP
+    from modelado.registrar import _paquete
+    from modelado.servir import PronosticoPrecio, exportar
+
+    modelo = LightGBMGlobal(nivel_calibracion=0.85, nombre="lightgbm_afinado")
+    E.fijar_semilla(E.SEMILLA, modelo)
+    modelo.entrenar(datos.copy())
+    artefactos = exportar(modelo, datos, ["a"], tmp_path / "artefactos")
+    mlflow.pyfunc.save_model(str(tmp_path / "modelo"), python_model=PronosticoPrecio(), artifacts=artefactos,
+                             code_paths=[str(_paquete(tmp_path / "codigo"))])
+    pyfunc = mlflow.pyfunc.load_model(str(tmp_path / "modelo"))
+    pm = pyfunc.unwrap_python_model()
+    viejo = pyfunc.predict(pd.DataFrame({"producto_id": ["a"] * 3, "horizonte": [1, 2, 3]}))
+    nuevo = pm.pronosticar_desde(datos)
+    assert set(nuevo["producto_id"]) == {"a"}                 # "b" no lo sirve el modelo
+    assert nuevo["precio"].to_numpy() == pytest.approx(viejo["precio"].to_numpy())
+
+    # El servicio: precios "de Postgres" con un mes más.
+    a = datos[datos["producto_id"] == "a"]
+    hist = [(f.date(), p) for f, p in zip(a["fecha"], a["precio"])]
+    hist.append((SP.sumar_meses(hist[-1][0], 1), hist[-1][1] * 1.2))
+    sp = SP.ServicioPronostico()
+    sp._champion = lambda: (pyfunc, "7")
+    nombre, puntos = sp.pronosticar("a", hist, 3)
+    assert nombre.endswith("-v7") and puntos[0].fecha == SP.sumar_meses(hist[-1][0], 1)
+    assert sp.pronosticar("b", hist, 2)[0] == "ingenuo"
+    with pytest.raises(SP.HorizonteInvalido, match="1 a 3 meses"):
+        sp.pronosticar("a", hist, 4)
+    assert sp.productos(["a", "b"]) == {"a": {"confianza": "normal", "modelo": "precio_alerta-v7"},
+                                        "b": {"confianza": "baja", "modelo": "ingenuo"}}
+    ctx = sp.contexto_explicacion("a", hist, f"{puntos[0].fecha:%Y-%m}", nombre)
+    assert ctx["variables"] and ctx["comparacion"]["mes"] == f"{puntos[0].fecha:%Y-%m}"

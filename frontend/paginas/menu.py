@@ -12,7 +12,7 @@ from graficas import costo_menu
 EJEMPLO = [("frijol-negro", 2.0), ("arroz", 1.0), ("maiz-blanco", 3.0), ("tomate", 2.0), ("papa", 1.0)]
 SIN_ESCENARIO = ""
 PERSONALIZADO = "personalizado"
-MESES = [1, 2, 3, 4, 5, 6]
+MESES = [1, 2, 3]   # el modelo pronostica hasta 3 meses
 
 st.title("Mi menú")
 st.caption("Arma tu lista de compras y mira cuánto te costará en los próximos meses.")
@@ -58,7 +58,7 @@ with der.container(border=True, height="stretch"):
     ajuste, duracion = None, 2
     if escenario == PERSONALIZADO:
         ajuste = st.slider("¿Cuánto cambian los precios?", -50, 100, 20, step=5, format="%d %%") / 100
-        duracion = st.slider("¿Cuántos meses dura?", 1, 6, 2)
+        duracion = st.slider("¿Cuántos meses dura?", 1, 3, 2)
 
 validas = editado.dropna()
 validas = validas[validas["Cantidad"] > 0]

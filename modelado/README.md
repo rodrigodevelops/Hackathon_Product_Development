@@ -18,6 +18,7 @@
 | `seguimiento.py` | Registro en MLflow: experimentos, qué se guarda en cada corrida, prueba de conexión |
 | `variables.py` | Ablación: grupos de variables agregados uno a uno a LightGBM |
 | `servir.py` | El ganador como pyfunc de MLflow, con lo que necesita para pronosticar |
+| `servicio_pronostico.py` | Lo único que llama la API: carga el modelo y da pronóstico, alertas, escenarios y contexto |
 | `registrar.py` | Entrena el ganador con todos los datos, lo registra como `precio_alerta` y lo prueba |
 | `defensa.py` | Tablas para la defensa sacadas de MLflow con `mlflow.search_runs()` |
 | `defensa/` | Las tablas exportadas (CSV con `run_id` y `README.md`) |
@@ -219,6 +220,14 @@ precios, así que la API no le manda nada más que `producto_id` y `horizonte`. 
 el ganador le gana al ingenuo en la prueba y los horizontes 1 a 3; para lo demás la API usa su ingenuo.
 Antes de mover `champion` lo carga desde el registro y revisa que dé lo mismo que el modelo en memoria; el
 alias solo se mueve si no hay champion o si el nuevo no tiene peor MAPE en la prueba.
+
+### Lo que usa la API (`servicio_pronostico.py`)
+
+La API no toca MLflow, los modelos ni el dataset: llama a `ServicioPronostico` (pronosticar, productos,
+contexto_explicacion) y a `alertas()`, `regla_alerta()` y `escenario()`. El servicio carga el modelo una vez al
+arrancar (o la copia de respaldo del volumen `modelo-respaldo`, o el ingenuo), arma las variables con
+`features.construir_dataset()` a partir de los precios de Postgres que le pasa la API y llama a
+`pronosticar_desde()` del modelo. Horizonte de 1 a 3 meses. El contrato está en `contracts/README.md`.
 
 ## Alertas, escenarios y explicación
 

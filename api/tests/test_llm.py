@@ -149,7 +149,7 @@ def test_explain_trae_el_contexto_verificable(cliente_con):
     assert c["comparacion"]["precio_mismo_mes_anio_pasado"] is not None
 
     class ChampionQueExplica(ConChampion):
-        def explicar(self, producto_id, horizonte=1):
+        def explicar(self, producto_id, horizonte=1, historial=None, eventos=None):
             return {"variables": [{"variable": "estacionalidad", "descripcion": "x", "efecto_pct": 6.0}],
                     "cambio_base_pct": 0.5, "error_promedio_pct": 9.2, "error_ingenuo_pct": 12.0}
     llm = LLMFalso(AIMessage("Se espera Q605.00 el quintal; la estacionalidad pesa 6 %."))
@@ -173,7 +173,8 @@ def test_herramienta_no_expone_nombre_tecnico_del_modelo():
     h = Herramientas(RepoFalso(), ConChampion())
     d = json.loads(h.consultar_pronostico("frijol-negro"))
     assert "modelo" not in d and d["tipo_de_pronostico"].startswith("modelo entrenado")
-    assert len(d["pronostico"]) == 6
+    # Los 3 meses que pronostica el modelo (con 6 caía al ingenuo: el modelo solo cubre 1 a 3).
+    assert len(d["pronostico"]) == 3 and d["pronostico"][0]["precio"] == 605.0
     d = json.loads(Herramientas(RepoFalso(), SinChampion()).consultar_pronostico("tomate"))
     assert d["tipo_de_pronostico"].startswith("simple")
 

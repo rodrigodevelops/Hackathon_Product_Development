@@ -8,7 +8,7 @@ from formato import delta_de_precio, descripcion_modelo, mes_largo, nombre_corto
 from graficas import historial_y_pronostico
 
 RANGOS = {"2 años": 2, "5 años": 5, "10 años": 10, "Todo": None}
-MESES = [1, 2, 3, 4, 5, 6]
+MESES = [1, 2, 3]   # el modelo pronostica hasta 3 meses
 RECOMENDACIONES = {
     "comprar_ahora": (":material/shopping_cart:", "Conviene comprar ahora", st.warning),
     "esperar": (":material/schedule:", "Conviene esperar", st.info),

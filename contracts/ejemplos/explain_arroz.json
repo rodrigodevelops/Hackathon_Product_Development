@@ -29,7 +29,8 @@
         "lim_inf": 422.37,
         "lim_sup": 479.44
       }
-    ]
+    ],
+    "confianza": "baja"
   },
   "contexto": {
     "horizonte": 1,

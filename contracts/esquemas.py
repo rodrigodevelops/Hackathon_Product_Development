@@ -1,7 +1,9 @@
 """Contrato 2: lo que devuelve la API (modelos de Pydantic compartidos).
 
 La API los usa como response_model, así aparecen en /docs. Rutas en inglés,
-campos en español. Los meses van como texto "AAAA-MM".
+campos en español. Los meses van como texto "AAAA-MM" (ISO 8601 de mes: los datos
+son mensuales). Los precios van en quetzales por la unidad del producto (`unidad`).
+El pronóstico llega hasta 3 meses (HORIZONTE_MAX): el modelo se evaluó a 1, 2 y 3.
 """
 
 from __future__ import annotations
@@ -11,6 +13,10 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 MES = r"^\d{4}-(0[1-9]|1[0-2])$"
+HORIZONTE_MAX = 3
+Confianza = Literal["normal", "baja"]
+DESCRIPCION_CONFIANZA = ("'baja' si el modelo no le gana al ingenuo en este producto (se usa el ingenuo: "
+                         "el último precio) o si no hay modelo; 'normal' si no")
 
 
 class Producto(BaseModel):
@@ -22,6 +28,7 @@ class Producto(BaseModel):
     unidad: str = Field(examples=["Quintal"])
     ultimo_dato: str | None = Field(pattern=MES, description="Último mes con precio real")
     meses_con_dato: int
+    confianza: Confianza | None = Field(default=None, description=DESCRIPCION_CONFIANZA)
 
 
 class PuntoPrecio(BaseModel):
@@ -50,6 +57,7 @@ class Pronostico(BaseModel):
     ultimo_dato_real: str = Field(pattern=MES, description="El pronóstico empieza el mes siguiente")
     ultimo_precio: float
     pronostico: list[PuntoPronostico]
+    confianza: Confianza | None = Field(default=None, description=DESCRIPCION_CONFIANZA)
 
 
 class Alerta(BaseModel):
@@ -98,7 +106,7 @@ class Alertas(BaseModel):
 
 class SolicitudExplicacion(BaseModel):
     producto: str = Field(examples=["tomate"])
-    meses: int = Field(default=3, ge=1, le=6)
+    meses: int = Field(default=3, ge=1, le=HORIZONTE_MAX)
 
 
 class InfluenciaVariable(BaseModel):
@@ -188,16 +196,16 @@ class ParametrosEscenario(BaseModel):
                                   description="id de /scenarios o 'personalizado'")
     ajuste: float | None = Field(default=None, ge=-0.9, le=3.0,
                                  description="Solo 'personalizado': 0.20 = 20 % más caro")
-    duracion: int = Field(default=2, ge=1, le=6,
+    duracion: int = Field(default=2, ge=1, le=HORIZONTE_MAX,
                           description="Solo 'personalizado': meses que dura el ajuste")
-    desde: int = Field(default=1, ge=1, le=6,
+    desde: int = Field(default=1, ge=1, le=HORIZONTE_MAX,
                        description="Mes del pronóstico en que empieza (1 = el primero)")
 
     @model_validator(mode="after")
     def _ajuste_si_personalizado(self):
         if self.escenario == "personalizado" and self.ajuste is None:
             raise ValueError("El escenario 'personalizado' necesita 'ajuste'")
-        if self.desde > getattr(self, "meses", 6):
+        if self.desde > getattr(self, "meses", HORIZONTE_MAX):
             raise ValueError("'desde' no puede ser mayor que 'meses'")
         return self
 
@@ -206,7 +214,7 @@ class SolicitudEscenario(ParametrosEscenario):
     escenario: str = Field(examples=["bloqueos-2023"], description="id de /scenarios o 'personalizado'")
     productos: list[str] | None = Field(default=None, max_length=30,
                                         description="Vacío = todos los productos")
-    meses: int = Field(default=6, ge=1, le=6)
+    meses: int = Field(default=HORIZONTE_MAX, ge=1, le=HORIZONTE_MAX)
 
 
 class RevisionEscenario(BaseModel):
@@ -253,7 +261,7 @@ class ItemMenu(BaseModel):
 
 class SolicitudMenu(ParametrosEscenario):
     items: list[ItemMenu] = Field(min_length=1, max_length=30)
-    meses: int = Field(default=3, ge=1, le=6)
+    meses: int = Field(default=3, ge=1, le=HORIZONTE_MAX)
 
 
 class CostoMes(BaseModel):

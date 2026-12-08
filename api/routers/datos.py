@@ -10,19 +10,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from api import servicios
 from api.db import Repositorio
-from api.modelo import Pronosticador
+from api.modelo import HORIZONTE_MAX, Pronosticador
 
 router = APIRouter()
 
 Repo = Annotated[Repositorio, Depends(servicios.repositorio)]
 Modelo = Annotated[Pronosticador, Depends(servicios.pronosticador)]
-Meses = Annotated[int, Query(ge=1, le=6, description="Meses a pronosticar después del último dato real")]
+Meses = Annotated[int, Query(ge=1, le=HORIZONTE_MAX, description="Meses a pronosticar después del último "
+                                                                  "dato real: 1 a 3")]
 
 
 @router.get("/products", response_model=list[Producto], tags=["datos"])
-def products(repo: Repo):
-    """Productos que se pronostican, con su último mes con dato real."""
-    return servicios.listar_productos(repo)
+def products(repo: Repo, modelo: Modelo):
+    """Productos que se pronostican, con su último mes con dato real y su confianza ('baja' si se
+    pronostican con el ingenuo)."""
+    return servicios.listar_productos(repo, modelo)
 
 
 @router.get("/prices/{producto}", response_model=Historial, tags=["datos"])
@@ -39,8 +41,9 @@ def prices(producto: str, repo: Repo,
 
 @router.get("/forecast/{producto}", response_model=Pronostico, tags=["pronóstico"])
 def forecast(producto: str, repo: Repo, modelo: Modelo, meses: Meses = 3):
-    """Pronóstico con intervalo. El MAGA publica con unos 3 meses de retraso,
-    así que el pronóstico empieza el mes siguiente al último dato real."""
+    """Pronóstico de 1 a 3 meses con intervalo. El MAGA publica con unos 3 meses de retraso,
+    así que el pronóstico empieza el mes siguiente al último dato real. 404 si el producto no
+    existe, 422 si el horizonte no es de 1 a 3 meses, 503 si no hay datos recientes."""
     try:
         return servicios.pronostico(repo, modelo, producto, meses)
     except servicios.NoEncontrado as e:

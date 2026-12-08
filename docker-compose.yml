@@ -162,6 +162,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       MLFLOW_TRACKING_URI: http://mlflow:5000
+      # El modelo que carga la API al arrancar (modelado/servicio_pronostico.py): models:/NOMBRE@ALIAS.
+      MODELO_NOMBRE: ${MODELO_NOMBRE:-precio_alerta}
+      MODELO_ALIAS: ${MODELO_ALIAS:-champion}
+      # Copia del último modelo cargado: si MLflow no responde al arrancar, la API la usa.
+      MODELO_RESPALDO: /app/modelo-respaldo
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
       # POST /ingest dispara el DAG con la API REST de Airflow (token en /auth/token).
@@ -172,6 +177,8 @@ services:
       INGEST_TOKEN: ${INGEST_TOKEN:-}
     ports:
       - "${API_PORT:-8000}:8000"
+    volumes:
+      - modelo-respaldo:/app/modelo-respaldo
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -202,4 +209,5 @@ services:
 volumes:
   pgdata:
   mlartifacts:
+  modelo-respaldo:
   airflow-logs:
