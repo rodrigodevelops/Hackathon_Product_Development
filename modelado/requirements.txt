@@ -11,3 +11,11 @@ matplotlib==3.11.2
 # Para modelado/features.py: guardar el dataset en parquet y correr las pruebas.
 pyarrow==26.0.1
 pytest==9.2.0
+
+# Modelos (modelado/modelos/) y registro en MLflow. Cuando el DAG entrene (modelado/entrenar.py), los que use
+# el modelo elegido van también en airflow/requirements.txt.
+mlflow==3.17.2
+statsmodels==0.15.0
+pmdarima==2.1.1
+prophet==1.5.0
+lightgbm==4.7.0

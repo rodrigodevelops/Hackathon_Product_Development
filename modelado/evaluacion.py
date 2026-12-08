@@ -3,11 +3,11 @@
 Uso (desde la raíz del repositorio):
     python -m modelado.evaluacion            # evalúa las líneas base y guarda los resultados
 
-Interfaz que debe cumplir cualquier modelo (ver Modelo):
+Interfaz que debe cumplir cualquier modelo (ver modelado/modelos/base.py):
     modelo.nombre                            texto corto, se usa en los archivos
     modelo.entrenar(datos)                   datos: filas del dataset hasta el mes de origen
-    modelo.pronosticar(datos, horizonte)     DataFrame con producto_id, precio, lim_inf, lim_sup (GTQ),
-                                             para el mes origen + horizonte de cada producto
+    modelo.pronosticar(datos, horizonte)     DataFrame con producto_id, fecha, precio, lim_inf, lim_sup
+                                             (GTQ), para el mes origen + horizonte de cada producto
 
 Periodos de cada producto (definir_periodos):
     entrenamiento inicial | prueba (36 meses, o 24 si la serie es corta) | validación final (3 meses)
@@ -27,12 +27,16 @@ import json
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
 
 import numpy as np
 import pandas as pd
 
 from modelado import features
+# La interfaz y las líneas base viven en modelado/modelos/ (un archivo por modelo); se exponen aquí para
+# que `E.Ingenuo()` y `E.IngenuoEstacional()` sigan funcionando.
+from modelado.modelos.base import COLUMNAS_SALIDA, NIVEL_INTERVALO, Modelo  # noqa: F401
+from modelado.modelos.ingenuo import Ingenuo
+from modelado.modelos.ingenuo_estacional import IngenuoEstacional
 
 DESTINO = features.DESTINO / "evaluacion"
 SEMILLA = 42
@@ -41,103 +45,6 @@ MESES_PRUEBA = 36
 MESES_PRUEBA_CORTA = 24
 MESES_VALIDACION = 3
 MIN_MESES_ENTRENAMIENTO = 60      # si con 36 meses de prueba quedan menos, la prueba es de 24
-NIVEL_INTERVALO = 0.80
-VENTANA_INTERVALO = 120           # meses de historia para estimar el intervalo de las líneas base
-
-
-# ---------------------------------------------------------------------------
-# Interfaz de los modelos
-# ---------------------------------------------------------------------------
-
-class Modelo(Protocol):
-    nombre: str
-
-    def entrenar(self, datos: pd.DataFrame) -> None:
-        """Ajusta el modelo con `datos`: todas las filas del dataset hasta el mes de origen."""
-
-    def pronosticar(self, datos: pd.DataFrame, horizonte: int) -> pd.DataFrame:
-        """Pronóstico para el mes origen + `horizonte` de cada producto.
-
-        Debe devolver producto_id, precio (esperado), lim_inf y lim_sup del intervalo al 80 %, en quetzales.
-        `datos` son las mismas filas hasta el mes de origen: nunca trae meses posteriores.
-        """
-
-
-def _ultimo_conocido(datos: pd.DataFrame) -> pd.DataFrame:
-    """Último precio conocido de cada producto y su mes."""
-    d = datos.dropna(subset=["precio"]).sort_values("fecha")
-    return d.groupby("producto_id").tail(1).set_index("producto_id")[["fecha", "precio"]]
-
-
-def _cuantiles_cambio(datos: pd.DataFrame, pasos: int, ventana: int = VENTANA_INTERVALO,
-                      nivel: float = NIVEL_INTERVALO) -> pd.DataFrame:
-    """Cuantiles del cambio logarítmico a `pasos` meses de cada producto en los últimos `ventana` meses."""
-    q_inf, q_sup = (1 - nivel) / 2, 1 - (1 - nivel) / 2
-    filas = {}
-    for pid, g in datos.groupby("producto_id"):
-        lp = np.log(g.set_index("fecha")["precio"].asfreq("MS"))
-        cambio = (lp - lp.shift(pasos)).dropna().tail(ventana)
-        if len(cambio) < 12:
-            cambio = (lp - lp.shift(pasos)).dropna()
-        filas[pid] = {"q_inf": cambio.quantile(q_inf), "q_sup": cambio.quantile(q_sup)}
-    return pd.DataFrame.from_dict(filas, orient="index")
-
-
-class Ingenuo:
-    """El precio de los próximos meses es el último conocido.
-
-    Intervalo al 80 %: cuantiles 10 % y 90 % del cambio de precio a h meses en los últimos 10 años de la
-    historia de entrenamiento (sin suponer una distribución).
-    """
-
-    nombre = "ingenuo"
-
-    def entrenar(self, datos: pd.DataFrame) -> None:
-        self._datos, self._cuantiles = datos, {}
-
-    def _q(self, pasos: int) -> pd.DataFrame:
-        if pasos not in self._cuantiles:
-            self._cuantiles[pasos] = _cuantiles_cambio(self._datos, pasos)
-        return self._cuantiles[pasos]
-
-    def pronosticar(self, datos: pd.DataFrame, horizonte: int) -> pd.DataFrame:
-        ultimo = _ultimo_conocido(datos)
-        # Si el último mes conocido es anterior al origen, el horizonte real es más largo.
-        origen = datos["fecha"].max()
-        atraso = ((origen.year - ultimo["fecha"].dt.year) * 12 + origen.month - ultimo["fecha"].dt.month)
-        q = pd.concat([self._q(horizonte + a).loc[[pid]] for pid, a in atraso.items()])
-        out = ultimo[["precio"]].join(q)
-        out["lim_inf"] = out["precio"] * np.exp(out["q_inf"])
-        out["lim_sup"] = out["precio"] * np.exp(out["q_sup"])
-        return out.reset_index()[["producto_id", "precio", "lim_inf", "lim_sup"]]
-
-
-class IngenuoEstacional:
-    """El precio de un mes es el del mismo mes del año anterior.
-
-    Intervalo al 80 %: cuantiles del cambio a 12 meses en los últimos 10 años de entrenamiento.
-    """
-
-    nombre = "ingenuo_estacional"
-
-    def entrenar(self, datos: pd.DataFrame) -> None:
-        self._cuantiles = _cuantiles_cambio(datos, 12)
-
-    def pronosticar(self, datos: pd.DataFrame, horizonte: int) -> pd.DataFrame:
-        origen = datos["fecha"].max()
-        mes = origen + pd.DateOffset(months=horizonte - 12)
-        productos = datos["producto_id"].unique()
-        base = (datos[datos["fecha"] == mes].set_index("producto_id")["precio"].reindex(productos)
-                .rename_axis("producto_id").to_frame())
-        # Si ese mes no tiene precio conocido, se usa el último conocido hasta ese mes.
-        faltan = base["precio"].isna()
-        if faltan.any():
-            respaldo = _ultimo_conocido(datos[datos["fecha"] <= mes])["precio"]
-            base.loc[faltan, "precio"] = respaldo.reindex(base.index[faltan]).to_numpy()
-        out = base.join(self._cuantiles)
-        out["lim_inf"] = out["precio"] * np.exp(out["q_inf"])
-        out["lim_sup"] = out["precio"] * np.exp(out["q_sup"])
-        return out.reset_index()[["producto_id", "precio", "lim_inf", "lim_sup"]]
 
 
 # ---------------------------------------------------------------------------
@@ -216,13 +123,15 @@ def fijar_semilla(semilla: int = SEMILLA, modelo=None) -> None:
         modelo.semilla = semilla
 
 
-def _revisar_pronostico(p: pd.DataFrame, nombre: str) -> pd.DataFrame:
-    faltan = {"producto_id", "precio", "lim_inf", "lim_sup"} - set(p.columns)
+def _revisar_pronostico(p: pd.DataFrame, nombre: str, mes: pd.Timestamp) -> pd.DataFrame:
+    faltan = set(COLUMNAS_SALIDA) - set(p.columns)
     if faltan:
         raise ValueError(f"{nombre}.pronosticar() no devolvió {sorted(faltan)}")
-    p = p[["producto_id", "precio", "lim_inf", "lim_sup"]].copy()
+    p = p[COLUMNAS_SALIDA].copy()
     if p["producto_id"].duplicated().any():
         raise ValueError(f"{nombre}.pronosticar() devolvió productos repetidos")
+    if not (pd.to_datetime(p["fecha"]) == mes).all():
+        raise ValueError(f"{nombre}.pronosticar() devolvió un mes distinto de {mes:%Y-%m}")
     # El intervalo no tiene que contener al pronóstico (un ingenuo estacional con tendencia fuerte no lo
     # contiene), pero sí estar ordenado y ser positivo.
     malos = p[~np.isfinite(p[["precio", "lim_inf", "lim_sup"]]).all(axis=1)
@@ -240,8 +149,9 @@ def _pronosticos(modelo, dataset: pd.DataFrame, origenes: list[pd.Timestamp], ho
         fijar_semilla(semilla, modelo)
         modelo.entrenar(historia.copy())
         for h in horizontes:
-            p = _revisar_pronostico(modelo.pronosticar(historia.copy(), h), modelo.nombre)
-            p["origen"], p["horizonte"], p["fecha"] = origen, h, _mas_meses(origen, h)
+            mes = _mas_meses(origen, h)
+            p = _revisar_pronostico(modelo.pronosticar(historia.copy(), h), modelo.nombre, mes)
+            p["origen"], p["horizonte"], p["fecha"] = origen, h, mes
             filas.append(p)
     return pd.concat(filas, ignore_index=True)
 
@@ -253,6 +163,7 @@ class ResultadoEvaluacion:
     resumen: dict[str, pd.DataFrame]
     periodos: pd.DataFrame
     config: dict = field(default_factory=dict)
+    diagnostico: dict[str, pd.DataFrame] = field(default_factory=dict)
 
 
 def evaluar_backtesting(modelo, dataset: pd.DataFrame, horizontes: list[int] = HORIZONTES,
@@ -315,7 +226,10 @@ def evaluar_backtesting(modelo, dataset: pd.DataFrame, horizontes: list[int] = H
               "origenes": [f"{origenes[0]:%Y-%m}", f"{origenes[-1]:%Y-%m}"], "n_origenes": len(origenes),
               "meses_prueba": MESES_PRUEBA, "meses_prueba_corta": MESES_PRUEBA_CORTA,
               "meses_validacion": MESES_VALIDACION}
-    return ResultadoEvaluacion(modelo.nombre, det, resumir(det), periodos, config)
+    if hasattr(modelo, "parametros"):
+        config["parametros"] = modelo.parametros()
+    diagnostico = modelo.diagnostico() if hasattr(modelo, "diagnostico") else {}
+    return ResultadoEvaluacion(modelo.nombre, det, resumir(det), periodos, config, diagnostico)
 
 
 def evaluar_validacion_final(modelo, dataset: pd.DataFrame, *, confirmar: bool = False,
@@ -384,10 +298,14 @@ def guardar_resultados(res: ResultadoEvaluacion, destino: Path = DESTINO) -> Pat
     for nombre, tabla in res.resumen.items():
         tabla.round(4).to_csv(carpeta / f"metricas_{nombre}.csv", lineterminator="\n")
     res.periodos.to_csv(carpeta / "periodos.csv", index=False, lineterminator="\n", date_format="%Y-%m")
+    for nombre, tabla in res.diagnostico.items():      # p. ej. órdenes de SARIMA o fallos
+        tabla.to_csv(carpeta / f"diagnostico_{nombre}.csv", index=False, lineterminator="\n",
+                     date_format="%Y-%m")
     manifiesto = features.DESTINO / "manifiesto.json"
     config = dict(res.config)
     if manifiesto.exists():
         config["dataset_version"] = json.loads(manifiesto.read_text(encoding="utf-8"))["version"]
+    config = json.loads(json.dumps(config, default=str))
     config["global"] = {k: round(float(v), 4) for k, v in res.resumen["global"].iloc[0].items()}
     (carpeta / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n",
                                          encoding="utf-8")

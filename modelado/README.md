@@ -6,12 +6,19 @@
 | `notebooks/02_seleccion_productos.ipynb` | Una serie por producto, calidad y prioridad de productos |
 | `notebooks/03_preparacion_serie.ipynb` | Revisión paso a paso de la preparación de la serie |
 | `notebooks/04_esquema_evaluacion.ipynb` | Periodos, backtesting, métricas y líneas base |
+| `notebooks/05_modelos.ipynb` | Comparación de modelos y ganador del backtesting |
+| `notebooks/06_afinado_y_eleccion.ipynb` | Afinado, elección, validación final y revisión |
 | `seleccion_productos.csv` | Productos con prioridad y su evidencia |
 | `features.py` | `construir_dataset()`: la tabla para el modelo |
 | `evaluacion.py` | `evaluar_backtesting()`: la forma común de medir todos los modelos |
+| `modelos/` | Un archivo por modelo, todos con la misma interfaz |
+| `comparar.py` | Corre los modelos en orden y arma la tabla comparativa |
+| `afinar.py` | Afina el mejor modelo con pocas combinaciones, sin usar la prueba |
+| `elegir.py` | Criterio de elección, confianza por producto y validación final (una vez) |
+| `confianza_productos.csv` | Confianza de cada producto: "baja" si ningún modelo le gana al ingenuo |
 | `regiones_productos.yml` | Región productora de cada producto, para la lluvia (propuesta a validar) |
 | `diccionario_variables.md` | Nombre, descripción, fuente y rezago de cada columna del dataset |
-| `tests/` | Pruebas de `features.py` y `evaluacion.py` (`python -m pytest modelado`) |
+| `tests/` | Pruebas de `features.py`, `evaluacion.py` y los modelos (`python -m pytest modelado`) |
 
 ## Construir el dataset
 
@@ -95,7 +102,7 @@ E.registrar_en_mlflow(res, carpeta)        # dentro de un run de MLflow
 ```
 
 El modelo necesita `nombre`, `entrenar(datos)` y `pronosticar(datos, horizonte)`, que devuelve `producto_id`,
-`precio`, `lim_inf` y `lim_sup` en quetzales (intervalo al 80 %). Si tiene un atributo `semilla`, el
+`fecha` (mes pronosticado), `precio`, `lim_inf` y `lim_sup` en quetzales (intervalo al 80 %). Si tiene un atributo `semilla`, el
 backtesting lo fija.
 
 | Regla | Valor |
@@ -110,3 +117,38 @@ backtesting lo fija.
 
 Líneas base con los 20 productos (prueba 2023-05 a 2026-04): ingenuo MAPE 23.2 % (16.3 % a 1 mes) y
 cobertura 73 %; ingenuo estacional 28.4 %.
+
+## Modelos
+
+| Archivo | Modelo (nombre) |
+|---|---|
+| `modelos/ingenuo.py` | Último precio conocido (`ingenuo`) |
+| `modelos/ingenuo_estacional.py` | Mismo mes del año anterior (`ingenuo_estacional`) |
+| `modelos/sarima.py` | SARIMA por producto sobre el log, órdenes con `auto_arima` una vez, respaldo estacional si falla (`sarima`) |
+| `modelos/prophet_producto.py` | Prophet por producto, estacionalidad anual, escala de cambios elegida en el entrenamiento inicial (`prophet`, `prophet_eventos`) |
+| `modelos/lightgbm_global.py` | LightGBM global sobre el cambio logarítmico, directo por horizonte, cuantiles calibrados (`lightgbm`, `lightgbm_externas`, `lightgbm_eventos`) |
+
+```
+python -m modelado.comparar                          # todos, en orden (unos 25 minutos)
+python -m modelado.comparar --modelos sarima lightgbm
+```
+
+Guarda cada modelo en `data/modelo/evaluacion/<modelo>/` (incluye `diagnostico_*.csv`: órdenes y fallos de
+SARIMA, escala de Prophet, importancia de LightGBM) y la comparación en `comparacion.csv` y
+`comparacion_por_producto.csv`. Con `MLFLOW_TRACKING_URI` definida registra un run por modelo en el
+experimento `precio_alerta_backtesting`, con `datos_version`.
+
+Para agregar un modelo: un archivo nuevo en `modelos/` con la interfaz, su nombre en `ORDEN` y en `crear()`
+(`modelos/__init__.py`).
+
+## Afinado y elección
+
+```
+python -m modelado.afinar               # combinaciones de LightGBM en 2020-02 a 2023-01 (antes de la prueba)
+python -m modelado.comparar --modelos lightgbm_afinado
+python -m modelado.elegir --validar     # ganador, confianza por producto y validación final (una sola vez)
+```
+
+Criterio, en orden: menor MAPE (empate dentro de 1 %), cobertura más cercana a 80 % (empate dentro de 1
+punto), el más simple. **Ganador: `lightgbm_afinado`**: MAPE 18.8 % y cobertura 80.5 % en la prueba; en la
+validación final, MAPE 16.4 % contra 25.2 % del ingenuo. Baja confianza: pargo y arroz.
