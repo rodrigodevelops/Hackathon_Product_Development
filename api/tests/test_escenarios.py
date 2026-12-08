@@ -24,9 +24,14 @@ def _papa(f: date) -> float:
 SERIES = {
     "papa": [(sumar_meses(date(2018, 1, 1), i), _papa(sumar_meses(date(2018, 1, 1), i))) for i in range(96)],
     "arroz": [(sumar_meses(date(2018, 1, 1), i), 400.0) for i in range(96)],
+    # Baja 30 % en los bloqueos: va contra lo esperado y no se aplica.
+    "tomate": [(sumar_meses(date(2018, 1, 1), i), 70.0 if sumar_meses(date(2018, 1, 1), i) == date(2023, 10, 1)
+                else 100.0) for i in range(96)],
 }
 EVENTOS = [
-    Evento("antiguo-2010", "Evento antiguo", "clima", None, date(2010, 5, 1), date(2010, 6, 30)),
+    # Los ids son de modelado.escenarios.ESCENARIOS; las fechas son de prueba (covid sin datos de la serie).
+    Evento("covid-2020", "Evento antiguo", "sanitario", None, date(2010, 5, 1), date(2010, 6, 30)),
+    Evento("agatha-2010", "No se ofrece", "clima", None, date(2019, 5, 1), date(2019, 6, 30)),
     Evento("bloqueos-2023", "Bloqueos", "social", "Bloqueos de carreteras",
            date(2023, 10, 2), date(2023, 10, 20)),
 ]
@@ -60,14 +65,16 @@ def cliente():
 
 def test_perfil_descuenta_la_temporada():
     # Octubre: +50 % sobre lo normal. Noviembre: +10 %, igual que todos los años -> 0.
-    assert escenarios.perfil_evento(SERIES["papa"], EVENTOS[1]) == [0.5, 0.0]
+    assert escenarios.perfil_evento(SERIES["papa"], EVENTOS[2]) == [0.5, 0.0]
     assert escenarios.perfil_evento(SERIES["papa"], EVENTOS[0]) is None   # sin datos en 2010
 
 
 def test_listar_escenarios(cliente):
     r = cliente.get("/scenarios").json()
-    assert [e["id"] for e in r] == ["antiguo-2010", "bloqueos-2023"]
+    # Solo los escenarios revisados (agatha-2010 no se ofrece).
+    assert [e["id"] for e in r] == ["covid-2020", "bloqueos-2023"]
     assert r[1]["inicio"] == "2023-10" and r[1]["meses_afectados"] == 2
+    assert cliente.post("/scenario", json={"escenario": "agatha-2010"}).status_code == 404
 
 
 def test_scenario_repite_el_evento(cliente):
@@ -79,17 +86,27 @@ def test_scenario_repite_el_evento(cliente):
     assert p["escenario"][0]["lim_sup"] == pytest.approx(p["base"][0]["lim_sup"] * 1.5, abs=0.01)
     assert p["mes_mayor_impacto"] == "2026-01" and p["cambio_maximo"] == 0.5
     assert "enero de 2026" in r.json()["metodo"]
+    assert r.json()["confianza"] == "baja" and "aproximación" in r.json()["advertencia"]
+    assert p["revision"]["direccion_ok"] is True and p["revision"]["mostrado"] is True
+
+
+def test_scenario_que_baja_contra_lo_esperado_no_se_aplica(cliente):
+    p = cliente.post("/scenario", json={"escenario": "bloqueos-2023", "productos": ["tomate"],
+                                        "meses": 2}).json()["productos"][0]
+    assert p["revision"]["direccion_ok"] is False and p["revision"]["mostrado"] is False
+    assert p["impacto"] == [0.0, 0.0] and p["escenario"] == p["base"] and p["revision"]["motivo"]
 
 
 def test_scenario_sin_datos_del_evento_no_cambia(cliente):
-    p = cliente.post("/scenario", json={"escenario": "antiguo-2010", "productos": ["papa"]}).json()["productos"][0]
+    p = cliente.post("/scenario", json={"escenario": "covid-2020", "productos": ["papa"]}).json()["productos"][0]
     assert p["con_datos"] is False and p["impacto"] == [0.0] * 6 and p["mes_mayor_impacto"] is None
 
 
 def test_scenario_personalizado_y_todos_los_productos(cliente):
     r = cliente.post("/scenario", json={"escenario": "personalizado", "ajuste": 0.2, "duracion": 1,
                                         "desde": 2, "meses": 3}).json()
-    assert {p["producto"] for p in r["productos"]} == {"papa", "arroz"}
+    assert {p["producto"] for p in r["productos"]} == {"papa", "arroz", "tomate"}
+    assert r["confianza"] is None and all(p["revision"] is None for p in r["productos"])
     assert all(p["impacto"] == [0.0, 0.2, 0.0] for p in r["productos"])
     assert r["escenario"]["nombre"] == "Precios 20 % más caros"
 
@@ -131,7 +148,9 @@ def test_herramienta_simular_escenario():
     assert d["pronostico_normal"][0]["precio"] == 100.0
     assert "error" in json.loads(h.simular_escenario("papa", "no-existe"))
     assert "error" in json.loads(h.simular_escenario("papa", "personalizado"))   # falta ajuste
-    assert [e["id"] for e in json.loads(h.listar_escenarios())] == ["antiguo-2010", "bloqueos-2023"]
+    assert [e["id"] for e in json.loads(h.listar_escenarios())] == ["covid-2020", "bloqueos-2023"]
+    assert "aproximación" in d["advertencia"]
+    assert "no_se_aplica" in json.loads(h.simular_escenario("tomate", "bloqueos-2023"))
 
 
 def test_herramienta_recibe_porcentajes_y_explica_errores():

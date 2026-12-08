@@ -123,6 +123,18 @@ class Pronosticador:
                 log.exception("Falló el champion con %s; se usa el ingenuo", producto_id)
         return "ingenuo", ingenuo(historial, meses)
 
+    def explicar(self, producto_id: str, horizonte: int = 1) -> dict | None:
+        """Variables que más influyeron (SHAP) y error histórico, del champion (modelado/servir.py).
+        None si no hay champion o si el champion no sabe explicar."""
+        modelo, _ = self._champion()
+        if modelo is None:
+            return None
+        try:
+            return modelo.unwrap_python_model().explicar(producto_id, horizonte)
+        except Exception as e:  # champion viejo, otro tipo de modelo...
+            log.info("El champion no explica %s: %s", producto_id, type(e).__name__)
+            return None
+
     @staticmethod
     def _predecir(modelo, producto_id: str, meses: int) -> list[Punto]:
         entrada = pd.DataFrame({"producto_id": [producto_id] * meses,

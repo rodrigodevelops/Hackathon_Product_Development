@@ -1,0 +1,57 @@
+{
+  "producto": "arroz",
+  "recomendacion": "indiferente",
+  "resumen": "El último precio real de arroz oro (julio de 2026) es Q450.00 por quintal. Para octubre de 2026 se espera Q450.00, con un rango probable de Q422.37 a Q479.44 (+0.0 %). Recomendación: no hay apuro: no se esperan cambios grandes. Este pronóstico usa el modelo ingenuo, que repite el último precio; el rango muestra cuánto suele variar.",
+  "cifras_no_verificadas": [],
+  "generado_por": "plantilla",
+  "pronostico": {
+    "producto": "arroz",
+    "unidad": "Quintal",
+    "modelo": "ingenuo",
+    "ultimo_dato_real": "2026-07",
+    "ultimo_precio": 450.0,
+    "pronostico": [
+      {
+        "mes": "2026-08",
+        "precio": 450.0,
+        "lim_inf": 435.93,
+        "lim_sup": 464.53
+      },
+      {
+        "mes": "2026-09",
+        "precio": 450.0,
+        "lim_inf": 427.54,
+        "lim_sup": 473.64
+      },
+      {
+        "mes": "2026-10",
+        "precio": 450.0,
+        "lim_inf": 422.37,
+        "lim_sup": 479.44
+      }
+    ]
+  },
+  "contexto": {
+    "horizonte": 1,
+    "variables": [],
+    "cambio_base_pct": null,
+    "comparacion": {
+      "mes": "2026-08",
+      "mes_anio_pasado": "2025-08",
+      "precio_mismo_mes_anio_pasado": 450.0,
+      "promedio_mismo_mes_3_anios": 434.49,
+      "anios_promedio": [
+        2023,
+        2024,
+        2025
+      ]
+    },
+    "confianza": {
+      "nivel": "baja",
+      "horizonte": 1,
+      "error_promedio_pct": 0.5,
+      "error_ingenuo_pct": 0.5,
+      "texto": "En este producto, a 1 mes, el pronóstico se equivocó en promedio 0.5 % en los últimos 3 años (backtesting). El modelo entrenado no le gana a repetir el último precio, por eso se usa el modelo simple."
+    }
+  }
+}

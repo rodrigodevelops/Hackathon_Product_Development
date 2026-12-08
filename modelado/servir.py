@@ -7,12 +7,17 @@ El modelo trae todo lo que necesita como artefactos, así la API no tiene que ma
     config.json      grupos de variables, hiperparámetros, calibración del intervalo, productos y fechas
     boosters/        los árboles de LightGBM en texto (h<horizonte>_<precio|lim_inf|lim_sup>.txt)
     historia.csv     los precios con que se entrenó (el pronóstico parte del último mes)
+    (config.json lleva además "errores": el MAPE del backtesting por producto y horizonte)
+
+Además de predict(), el modelo tiene explicar(producto_id, horizonte): las variables que más movieron el
+pronóstico (importancia SHAP de LightGBM, agrupada con modelado/explicacion.py) y su error histórico. La API
+lo usa con load_model(...).unwrap_python_model().explicar(...).
 
 Un producto no se devuelve (y la API usa el ingenuo para él) si:
     - el ganador no le gana al ingenuo en ese producto en la prueba (modelado/confianza_productos.csv), o
     - se pide un horizonte que el modelo no evaluó (solo 1 a 3 meses).
-Este archivo y modelado/modelos/{base,lightgbm_global}.py viajan con el modelo (code_paths), así que solo
-pueden importar numpy, pandas, lightgbm y mlflow.
+Este archivo, modelado/explicacion.py y modelado/modelos/{base,lightgbm_global}.py viajan con el modelo
+(code_paths), así que solo pueden importar numpy, pandas, lightgbm y mlflow.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import mlflow
 import numpy as np
 import pandas as pd
 
+from modelado import explicacion as X
 from modelado.modelos.lightgbm_global import LightGBMGlobal
 
 CUALES = ("precio", "lim_inf", "lim_sup")
@@ -84,6 +90,34 @@ class PronosticoPrecio(mlflow.pyfunc.PythonModel):
         pron = pd.concat([m.pronosticar(historia, h).assign(horizonte=h) for h in m.horizontes])
         pron["fecha"] = pd.to_datetime(pron["fecha"])
         self.pronostico = pron[pron["producto_id"].isin(self.productos)].reset_index(drop=True)
+        self.contribuciones = self._contribuciones(m, historia)
+
+    @staticmethod
+    def _contribuciones(m: LightGBMGlobal, historia: pd.DataFrame) -> dict[tuple[str, int], dict]:
+        """Importancia SHAP (TreeSHAP de LightGBM) del modelo central en el último mes, por producto y
+        horizonte: {(producto, h): {"variables": {variable: contribución en log}, "base": valor esperado}}."""
+        t = m.tabla(historia)
+        hoy = t["fecha"] == t["fecha"].max()
+        out = {}
+        for h in m.horizontes:
+            x = m._x(t, h)[hoy]
+            b = m.modelos[h]["precio"].booster
+            c = b.predict(x, pred_contrib=True)
+            nombres = b.feature_name()
+            for pid, fila in zip(t.loc[hoy, "producto_id"], c):
+                out[(pid, h)] = {"variables": dict(zip(nombres, map(float, fila[:-1]))), "base": float(fila[-1])}
+        return out
+
+    def explicar(self, producto_id: str, horizonte: int = 1) -> dict:
+        """Variables que más influyeron y error histórico de un producto a `horizonte` meses.
+        variables va vacío si el modelo no sirve ese producto u horizonte (la API usa el ingenuo)."""
+        error = (self.config.get("errores", {}).get(producto_id) or {}).get(str(horizonte), {})
+        servido = producto_id in self.productos and horizonte in self.config["horizontes"]
+        c = self.contribuciones.get((producto_id, horizonte)) if servido else None
+        return {"producto_id": producto_id, "horizonte": horizonte, "servido": servido,
+                "variables": X.agrupar(c["variables"]) if c else [],
+                "cambio_base_pct": X.efecto_pct(c["base"]) if c else None,
+                "error_promedio_pct": error.get("mape"), "error_ingenuo_pct": error.get("mape_ingenuo")}
 
     def predict(self, context, model_input: pd.DataFrame, params=None) -> pd.DataFrame:
         entrada = pd.DataFrame(model_input)

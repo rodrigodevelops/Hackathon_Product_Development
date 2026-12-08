@@ -7,58 +7,40 @@ del cambio de precio en los mismos meses de los demás años, para no confundir 
 efecto del evento con la temporada.
 
 Es lo que pasaría si se repitiera lo de entonces, no una predicción de que vaya a
-pasar. Si el modelo de pronóstico llega a usar los eventos como variable, este
-módulo se puede cambiar por el modelo sin tocar el contrato.
+pasar. El cálculo y la revisión de cada producto (dirección, señal y magnitud) viven
+en modelado/escenarios.py, compartidos con el modelado. Solo se ofrecen los eventos de
+modelado.escenarios.ESCENARIOS, siempre con confianza "baja".
 """
 
 from __future__ import annotations
 
-import math
-import statistics
 from datetime import date
 
 from contracts.esquemas import (CostoMenu, CostoMes, Escenario, ImpactoProducto, LineaMenu,
                                 ParametrosEscenario, PuntoPronostico, ResultadoEscenario,
-                                SolicitudEscenario, SolicitudMenu)
+                                RevisionEscenario, SolicitudEscenario, SolicitudMenu)
+from modelado import escenarios as ES
 
 from api import servicios
 from api.db import Evento, Repositorio
 from api.modelo import Pronosticador
 
 PERSONALIZADO = "personalizado"
-MIN_ANIOS_BASE = 3     # años con datos para estimar "lo normal"; con menos, lo normal = sin cambio
-
-
-def _indice(f: date) -> int:
-    return f.year * 12 + f.month - 1
 
 
 def meses_afectados(evento: Evento) -> int:
     """Meses del evento más el siguiente (los precios tardan en volver)."""
-    return _indice(evento.fin) - _indice(evento.inicio) + 2
+    return ES.meses_afectados(evento.inicio, evento.fin)
 
 
 def perfil_evento(historial: list[tuple[date, float]], evento: Evento) -> list[float] | None:
-    """Desvío del precio frente a lo normal en cada mes afectado por el evento, medido
-    desde el mes anterior (0.2 = 20 % más caro de lo normal). None si no hay precio
-    del mes anterior al evento: no se puede medir."""
-    serie = {_indice(f): p for f, p in historial}
-    t0 = _indice(evento.inicio) - 1
-    if t0 not in serie:
-        return None
-    perfil, previo = [], 0.0
-    for k in range(1, meses_afectados(evento) + 1):
-        if t0 + k not in serie:        # mes sin oferta: se mantiene el desvío anterior
-            perfil.append(previo)
-            continue
-        observado = math.log(serie[t0 + k] / serie[t0])
-        normales = [math.log(serie[a + k] / serie[a])
-                    for a in range(t0 % 12, max(serie) + 1, 12)
-                    if a != t0 and a in serie and a + k in serie]
-        normal = statistics.median(normales) if len(normales) >= MIN_ANIOS_BASE else 0.0
-        previo = round(math.exp(observado - normal) - 1, 4)
-        perfil.append(previo)
-    return perfil
+    """Desvío del precio frente a lo normal en cada mes afectado por el evento (ver modelado/escenarios.py)."""
+    return ES.perfil_evento(historial, evento.inicio, evento.fin)
+
+
+def revision(historial: list[tuple[date, float]], evento: Evento) -> RevisionEscenario:
+    r = ES.revisar(historial, evento.inicio, evento.fin, ES.ESCENARIOS[evento.id]["direccion"])
+    return RevisionEscenario(mostrado=r.pop("mostrar"), **{k: v for k, v in r.items() if k != "direccion_esperada"})
 
 
 def _mes(f: date) -> str:
@@ -82,7 +64,7 @@ def describir(repo: Repositorio, p: ParametrosEscenario) -> tuple[Escenario, Eve
                          tipo=PERSONALIZADO, meses_afectados=p.duracion,
                          descripcion=f"Ajuste fijo durante {p.duracion} "
                                      f"{'mes' if p.duracion == 1 else 'meses'}"), None
-    evento = next((e for e in repo.eventos() if e.id == p.escenario), None)
+    evento = next((e for e in repo.eventos() if e.id == p.escenario and e.id in ES.ESCENARIOS), None)
     if evento is None:
         raise servicios.NoEncontrado(f"No existe el escenario '{p.escenario}'. Consulta la lista en /scenarios")
     return Escenario(id=evento.id, nombre=evento.nombre, tipo=evento.tipo,
@@ -93,7 +75,7 @@ def describir(repo: Repositorio, p: ParametrosEscenario) -> tuple[Escenario, Eve
 def listar(repo: Repositorio) -> list[Escenario]:
     return [Escenario(id=e.id, nombre=e.nombre, tipo=e.tipo, descripcion=e.descripcion,
                       inicio=_mes(e.inicio), fin=_mes(e.fin), meses_afectados=meses_afectados(e))
-            for e in repo.eventos()]
+            for e in repo.eventos() if e.id in ES.ESCENARIOS]
 
 
 def _impacto(perfil: list[float] | None, desde: int, meses: int) -> list[float]:
@@ -111,17 +93,22 @@ def _aplicar(puntos: list[PuntoPronostico], impacto: list[float]) -> list[PuntoP
 
 
 def _perfil(repo: Repositorio, producto_id: str, p: ParametrosEscenario,
-            evento: Evento | None) -> list[float] | None:
+            evento: Evento | None) -> tuple[list[float] | None, RevisionEscenario | None]:
+    """El perfil que se aplica y la revisión. Si el producto no pasa la revisión, el perfil es de ceros."""
     if evento is None:
-        return [p.ajuste] * p.duracion
-    return perfil_evento(repo.historial(producto_id), evento)
+        return [p.ajuste] * p.duracion, None
+    historial = repo.historial(producto_id)
+    perfil, rev = perfil_evento(historial, evento), revision(historial, evento)
+    if perfil is not None and not rev.mostrado:
+        perfil = [0.0] * len(perfil)
+    return perfil, rev
 
 
 def _impactar(repo: Repositorio, modelo: Pronosticador, producto_id: str, meses: int,
               p: ParametrosEscenario, evento: Evento | None) -> ImpactoProducto:
     info = repo.producto(producto_id)
     pron = servicios.pronostico(repo, modelo, producto_id, meses)
-    perfil = _perfil(repo, producto_id, p, evento)
+    perfil, rev = _perfil(repo, producto_id, p, evento)
     impacto = _impacto(perfil, p.desde, meses)
     mayor = max(range(meses), key=lambda j: abs(impacto[j]))
     return ImpactoProducto(
@@ -129,7 +116,7 @@ def _impactar(repo: Repositorio, modelo: Pronosticador, producto_id: str, meses:
         con_datos=perfil is not None, impacto=impacto, base=pron.pronostico,
         escenario=_aplicar(pron.pronostico, impacto),
         mes_mayor_impacto=pron.pronostico[mayor].mes if impacto[mayor] else None,
-        cambio_maximo=impacto[mayor])
+        cambio_maximo=impacto[mayor], revision=rev)
 
 
 def _metodo(escenario: Escenario, desde_mes: str) -> str:
@@ -140,7 +127,8 @@ def _metodo(escenario: Escenario, desde_mes: str) -> str:
     return (f"Para cada producto se midió cuánto se apartó su precio de lo normal para esa época "
             f"del año durante «{escenario.nombre}» y el mes siguiente, y ese mismo desvío se aplica "
             f"al pronóstico desde {desde_mes}. Muestra qué pasaría si se repitiera lo de entonces; "
-            "no es una predicción de que vaya a pasar.")
+            "no es una predicción de que vaya a pasar. Si en un producto el precio se movió al revés "
+            "de lo esperado, o mucho más de lo que cambió en realidad, no se aplica.")
 
 
 def simular(repo: Repositorio, modelo: Pronosticador, s: SolicitudEscenario) -> ResultadoEscenario:
@@ -149,7 +137,9 @@ def simular(repo: Repositorio, modelo: Pronosticador, s: SolicitudEscenario) -> 
     productos = [_impactar(repo, modelo, i, s.meses, s, evento) for i in dict.fromkeys(ids)]
     desde_mes = _mes_largo(productos[0].base[s.desde - 1].mes) if productos else ""
     return ResultadoEscenario(escenario=escenario, metodo=_metodo(escenario, desde_mes),
-                              productos=productos)
+                              productos=productos,
+                              confianza=ES.CONFIANZA if evento is not None else None,
+                              advertencia=ES.ADVERTENCIA if evento is not None else None)
 
 
 def costo_menu(repo: Repositorio, modelo: Pronosticador, s: SolicitudMenu) -> CostoMenu:
@@ -161,7 +151,7 @@ def costo_menu(repo: Repositorio, modelo: Pronosticador, s: SolicitudMenu) -> Co
         pron = servicios.pronostico(repo, modelo, item.producto, s.meses)
         puntos = pron.pronostico
         if escenario:
-            puntos = _aplicar(puntos, _impacto(_perfil(repo, item.producto, s, evento), s.desde, s.meses))
+            puntos = _aplicar(puntos, _impacto(_perfil(repo, item.producto, s, evento)[0], s.desde, s.meses))
         info = repo.producto(item.producto)
         q = item.cantidad
         lineas.append(LineaMenu(

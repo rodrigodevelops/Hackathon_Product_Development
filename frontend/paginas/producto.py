@@ -94,6 +94,18 @@ if clave in st.session_state:
     exp = st.session_state[clave]
     icono, titulo, caja = RECOMENDACIONES[exp["recomendacion"]]
     caja(f"**{titulo}**\n\n{exp['resumen']}", icon=icono)
+    ctx = exp.get("contexto")
+    if ctx:
+        with st.expander("¿Por qué este pronóstico?", icon=":material/query_stats:"):
+            for v in ctx["variables"]:
+                st.markdown(f"- **{v['variable'].capitalize()}** ({v['descripcion']}): "
+                            f"{v['efecto_pct']:+.1f} %")
+            c = ctx["comparacion"]
+            if c["precio_mismo_mes_anio_pasado"] is not None:
+                st.markdown(f"- En {mes_largo(c['mes_anio_pasado'])} costaba "
+                            f"{quetzales(c['precio_mismo_mes_anio_pasado'])}; el promedio de ese mes en "
+                            f"{len(c['anios_promedio'])} años fue {quetzales(c['promedio_mismo_mes_3_anios'])}.")
+            st.caption(f"Confianza {ctx['confianza']['nivel']}. {ctx['confianza']['texto']}")
     if exp["cifras_no_verificadas"]:
         st.caption(":material/warning: Revisa estas cifras, no se pudieron comprobar con los datos: "
                    + ", ".join(exp["cifras_no_verificadas"]))

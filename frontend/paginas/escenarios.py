@@ -62,6 +62,8 @@ esc = r["escenario"]
 if esc["descripcion"] and esc["id"] != PERSONALIZADO:
     periodo = mes_largo(esc["inicio"]) + ("" if esc["fin"] == esc["inicio"] else f" a {mes_largo(esc['fin'])}")
     st.info(f"**{esc['nombre']}** · {periodo}\n\n{esc['descripcion']}", icon=":material/history:")
+if r.get("advertencia"):
+    st.warning(r["advertencia"], icon=":material/info:")
 with st.expander("¿Cómo se calcula?", icon=":material/help:"):
     st.markdown(r["metodo"])
     st.caption("Las verduras cambian mucho de un año a otro: el mismo evento podría tener otro efecto.")
@@ -75,7 +77,7 @@ def fila(p: dict) -> dict:
         "Mes de mayor efecto": mes_largo(p["mes_mayor_impacto"]) if p["mes_mayor_impacto"] else "—",
         "Precio normal": p["base"][j]["precio"],
         "Con el escenario": p["escenario"][j]["precio"],
-        "Cambio": p["cambio_maximo"] if p["con_datos"] else None,
+        "Cambio": p["cambio_maximo"] if p["con_datos"] and (p.get("revision") or {}).get("mostrado", True) else None,
         "_orden": abs(p["cambio_maximo"]),
     }
 
@@ -99,7 +101,7 @@ st.subheader("Efecto en cada producto")
 st.caption("Toca una fila para ver la gráfica de ese producto.")
 sel = st.dataframe(
     tabla.drop(columns=["id", "_orden"]).style
-         .format({"Cambio": lambda v: "sin datos del evento" if pd.isna(v) else cambio_con_flecha(v)})
+         .format({"Cambio": lambda v: "no se aplica" if pd.isna(v) else cambio_con_flecha(v)})
          .map(estilo_cambio, subset=["Cambio"]),
     hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tabla_escenario",
     column_config={c: st.column_config.NumberColumn(format="Q%,.2f")
@@ -118,12 +120,18 @@ except cliente.ErrorAPI as e:
 # --- Gráfica del producto elegido -------------------------------------------------------------
 with st.container(border=True):
     st.markdown(f"**{elegido['Producto']}** · con el escenario frente al pronóstico normal")
+    revision = impacto.get("revision") or {}
     if not impacto["con_datos"]:
         st.caption("No hay precios de este producto durante ese evento, así que el escenario no lo cambia.")
+    elif revision and not revision["mostrado"]:
+        st.caption(f"El escenario no se aplica a este producto: {revision['motivo']}.")
     elif impacto["mes_mayor_impacto"]:
         j = [x["mes"] for x in impacto["base"]].index(impacto["mes_mayor_impacto"])
         con, sin = impacto["escenario"][j], impacto["base"][j]
         st.caption(f"Con el escenario, en {mes_largo(con['mes'])} se esperaría {quetzales(con['precio'])} "
                    f"(rango {quetzales(con['lim_inf'])} – {quetzales(con['lim_sup'])}) en vez de "
                    f"{quetzales(sin['precio'])}. Después el precio vuelve al pronóstico normal.")
+        if revision.get("senal") == "dentro de la variación normal":
+            st.caption(":material/warning: En este producto, el efecto del evento no se distingue de lo que "
+                       "varía el precio en un año normal.")
     st.plotly_chart(escenario_vs_normal(hist, impacto), width="stretch", theme="streamlit")

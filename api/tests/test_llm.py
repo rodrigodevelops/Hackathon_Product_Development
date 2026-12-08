@@ -140,6 +140,27 @@ def test_explain_si_el_llm_inventa_usa_plantilla(cliente_con):
     assert d["generado_por"] == "plantilla"
 
 
+def test_explain_trae_el_contexto_verificable(cliente_con):
+    # Sin champion: el tomate usa el ingenuo, sin variables y con confianza baja.
+    d = cliente_con(None).post("/explain", json={"producto": "tomate"}).json()
+    c = d["contexto"]
+    assert c["variables"] == [] and c["confianza"]["nivel"] == "baja"
+    assert c["comparacion"]["mes"] == d["pronostico"]["pronostico"][0]["mes"]
+    assert c["comparacion"]["precio_mismo_mes_anio_pasado"] is not None
+
+    class ChampionQueExplica(ConChampion):
+        def explicar(self, producto_id, horizonte=1):
+            return {"variables": [{"variable": "estacionalidad", "descripcion": "x", "efecto_pct": 6.0}],
+                    "cambio_base_pct": 0.5, "error_promedio_pct": 9.2, "error_ingenuo_pct": 12.0}
+    llm = LLMFalso(AIMessage("Se espera Q605.00 el quintal; la estacionalidad pesa 6 %."))
+    d = cliente_con(llm, ChampionQueExplica).post("/explain", json={"producto": "frijol-negro"}).json()
+    assert d["contexto"]["variables"][0]["efecto_pct"] == 6.0
+    assert d["contexto"]["confianza"]["error_promedio_pct"] == 9.2 and d["contexto"]["confianza"]["nivel"] == "alta"
+    # El LLM recibió el contexto, así que puede citar el 6 % sin que se marque.
+    assert d["generado_por"].startswith("llm:") and d["cifras_no_verificadas"] == []
+    assert "por_que" in llm.recibido[0][1].content
+
+
 def test_explain_producto_inexistente(cliente_con):
     assert cliente_con(None).post("/explain", json={"producto": "quinoa"}).status_code == 404
 

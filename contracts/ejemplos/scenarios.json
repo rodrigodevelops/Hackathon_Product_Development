@@ -1,0 +1,29 @@
+[
+  {
+    "id": "covid-2020",
+    "nombre": "Restricciones por COVID-19",
+    "tipo": "sanitario",
+    "descripcion": "Toque de queda y restricciones de movilidad y comercio.",
+    "inicio": "2020-03",
+    "fin": "2020-06",
+    "meses_afectados": 5
+  },
+  {
+    "id": "eta-iota-2020",
+    "nombre": "Tormentas Eta e Iota",
+    "tipo": "clima",
+    "descripcion": "Dos tormentas seguidas con inundaciones en el norte y oriente.",
+    "inicio": "2020-11",
+    "fin": "2020-11",
+    "meses_afectados": 2
+  },
+  {
+    "id": "bloqueos-2023",
+    "nombre": "Paro nacional y bloqueos de carreteras",
+    "tipo": "social",
+    "descripcion": "Bloqueos en carreteras de todo el país durante más de diez días; afectaron el transporte de alimentos.",
+    "inicio": "2023-10",
+    "fin": "2023-10",
+    "meses_afectados": 2
+  }
+]

@@ -49,6 +49,9 @@ def forecast(producto: str, repo: Repo, modelo: Modelo, meses: Meses = 3):
 
 @router.get("/alerts", response_model=Alertas, tags=["pronóstico"])
 def alerts(repo: Repo, modelo: Modelo, meses: Meses = 3,
-           umbral: Annotated[float, Query(gt=0, le=1, description="0.10 = alza de 10 % o más")] = 0.10):
-    """Productos con alza esperada mayor o igual al umbral."""
+           umbral: Annotated[float | None, Query(gt=0, le=1, description="0.10 = alza de 10 % o más. "
+                                                 "Vacío = el umbral calibrado (ver 'regla')")] = None):
+    """Alertas de alza (y oportunidades de baja) a 1 mes, con la regla calibrada en el backtesting:
+    alza de al menos el umbral, un intervalo que no prevé una baja fuerte y un producto que no es de
+    baja confianza. Listas vacías si no hay."""
     return servicios.alertas(repo, modelo, umbral, meses)

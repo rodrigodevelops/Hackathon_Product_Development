@@ -21,6 +21,10 @@
 | `registrar.py` | Entrena el ganador con todos los datos, lo registra como `precio_alerta` y lo prueba |
 | `defensa.py` | Tablas para la defensa sacadas de MLflow con `mlflow.search_runs()` |
 | `defensa/` | Las tablas exportadas (CSV con `run_id` y `README.md`) |
+| `alertas.py` | Regla de alertas, su calibración con el backtesting y `generar_alertas()` |
+| `alertas.json` | La regla calibrada que usa la API |
+| `escenarios.py` | Escenarios por análogo histórico, su revisión y `pronosticar_escenario()` |
+| `explicacion.py` | Contexto para el LLM: variables (SHAP), comparación histórica y confianza |
 | `confianza_productos.csv` | Confianza de cada producto: "baja" si ningún modelo le gana al ingenuo |
 | `regiones_productos.yml` | Región productora de cada producto, para la lluvia (propuesta a validar) |
 | `diccionario_variables.md` | Nombre, descripción, fuente y rezago de cada columna del dataset |
@@ -215,3 +219,50 @@ precios, así que la API no le manda nada más que `producto_id` y `horizonte`. 
 el ganador le gana al ingenuo en la prueba y los horizontes 1 a 3; para lo demás la API usa su ingenuo.
 Antes de mover `champion` lo carga desde el registro y revisa que dé lo mismo que el modelo en memoria; el
 alias solo se mueve si no hay champion o si el nuevo no tiene peor MAPE en la prueba.
+
+## Alertas, escenarios y explicación
+
+### Alertas (`alertas.py`)
+
+Regla, a 1 mes: alza esperada de 10 % o más, un intervalo que no prevé una baja de más de 20 % y un
+producto que no es de baja confianza (el ganador no le gana al ingenuo). Nivel **alta** desde 20 %,
+**media** entre 10 y 20 %. La baja es la regla espejo (oportunidad de compra).
+
+La condición del intervalo como la pide la propuesta ("lim_inf por encima del precio actual") no se cumple
+nunca en 36 meses: el intervalo al 80 % es ancho. Por eso se calibra con un margen.
+
+```
+python -m modelado.alertas --calibrar      # rejilla umbral × margen → alertas.json y MLflow (pronostico-alertas)
+python -m modelado.alertas                 # alertas de hoy con el champion
+python -m modelado.alertas --mes 2024-10   # las que se habrían emitido en un mes del backtesting
+```
+
+| Regla | Precisión | Subió | Sensibilidad | Alertas por mes (máx.) |
+|---|---|---|---|---|
+| 10 %, sin condición del intervalo | 0.66 | 0.73 | 0.31 | 2.2 (6) |
+| **10 %, margen 20 % (elegida)** | **0.70** | **0.80** | **0.26** | **1.7 (5)** |
+| 15 %, margen 15 % | 0.72 | 0.81 | 0.14 | 0.9 (4) |
+
+Precisión: de las alertas, las que subieron 10 % o más. Criterio: entre las reglas con al menos 0.5
+alertas por mes y como máximo 5 en un mes, la de mayor precisión; a menos de 0.03, la de mayor sensibilidad.
+Es mejor pocas alertas confiables: avisa de una de cada cuatro alzas, pero 7 de cada 10 alertas aciertan.
+
+### Escenarios (`escenarios.py`)
+
+El modelo final no usa variables externas, así que los escenarios no cambian variables del modelo: al
+pronóstico del modelo se le aplica el desvío que tuvo cada producto en un evento real. Se ofrecen
+bloqueos 2023, Eta e Iota 2020 y COVID 2020; no hay escenarios de El Niño, sequía ni combustibles (sin
+datos o sin efecto en el modelo). Antes de mostrarlo se revisa la dirección (en los bloqueos, 12 de 20
+productos bajaron y no se aplican), la señal contra la variación normal y la magnitud contra el cambio
+real. Siempre con confianza "baja".
+
+```
+python -m modelado.escenarios papa bloqueos-2023 --horizonte 1
+python -m modelado.escenarios --revisar
+```
+
+### Contexto para el LLM (`explicacion.py`)
+
+`/explain` devuelve `contexto`: las variables que más movieron el pronóstico (SHAP de LightGBM, calculado
+por el modelo registrado con `explicar()`), el precio del mismo mes del año pasado y el promedio de 3
+años, y el error del modelo en ese producto. Ejemplos reales en `contracts/ejemplos/`.

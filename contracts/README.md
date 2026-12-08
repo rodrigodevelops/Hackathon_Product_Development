@@ -64,6 +64,9 @@ La relación sugerida entre productos y regiones está en [`ingest/zonas.yml`](.
 
 Los modelos de Pydantic de [`esquemas.py`](esquemas.py) definen lo que
 devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
+Hay respuestas reales de `/alerts`, `/scenario`, `/scenarios` y `/explain` en
+[`ejemplos/`](ejemplos/) (las genera `python scripts/ejemplos_api.py` con el
+modelo champion).
 
 - Rutas en inglés (`/forecast/{producto}`), campos en español (`precio`, `lim_inf`).
 - Los meses van como texto `AAAA-MM`.
@@ -71,10 +74,22 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
 - `modelo` dice qué generó el pronóstico: `precio_alerta-v<versión>` (el
   champion de MLflow) o `ingenuo` (el último precio, con un intervalo del 90 %
   medido con la volatilidad de los últimos 10 años).
+- `GET /alerts` aplica la regla calibrada de [`modelado/alertas.py`](../modelado/alertas.py)
+  al pronóstico del mes siguiente al último dato real: alza esperada de `umbral`
+  (10 %) o más, un intervalo que no prevé una baja de más de 20 %, y un producto
+  que no es de baja confianza (los que usan el ingenuo nunca se alertan). Cada
+  alerta trae `nivel` (`alta` desde 20 %, `media`), `horizonte`, `lim_inf`,
+  `lim_sup` y `confianza`; `oportunidades` trae las bajas (regla espejo) y
+  `regla`, la descripción y la precisión en el backtesting. Sin alertas, las
+  listas van vacías. `umbral` reemplaza el calibrado si se envía.
 - `POST /explain` devuelve `recomendacion` (`comprar_ahora`, `esperar` o
   `indiferente`), calculada con reglas sobre el pronóstico: alza de 5 % o más,
   baja de 5 % o más, o ninguna. El LLM solo redacta el `resumen`; si no está
   disponible o cita cifras que no salen de los datos, `generado_por` es `plantilla`.
+  `contexto` trae lo verificable del primer mes, que también recibe el LLM: las
+  `variables` que más influyeron (importancia SHAP de LightGBM, en %; vacía con el
+  ingenuo), la `comparacion` con el mismo mes del año pasado y el promedio de 3
+  años, y la `confianza` (error promedio del modelo en ese producto).
 - `POST /chat` recibe el historial (`mensajes`, el último del usuario) y devuelve
   la `respuesta`, las `herramientas_usadas` y las `cifras_no_verificadas` (cifras
   de la respuesta que no salen de los datos; normalmente vacío). Sin
@@ -83,7 +98,9 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
   `cifras_no_verificadas` (las que se marcaron al responder). Las demás cifras de
   esa respuesta se aceptan en los turnos siguientes; las marcadas, no. Si no se
   envían, la API no sabe cuáles se marcaron y acepta todas las de ese mensaje.
-- `GET /scenarios` lista los eventos de la tabla `eventos` que se pueden simular.
+- `GET /scenarios` lista los eventos que se pueden simular: los de
+  `modelado.escenarios.ESCENARIOS` (bloqueos 2023, Eta e Iota 2020, COVID 2020)
+  que estén en la tabla `eventos`.
   Además existe el escenario `personalizado`, con un `ajuste` (0.20 = 20 % más
   caro) que dura `duracion` meses.
 - `POST /scenario` devuelve, por producto, el pronóstico normal (`base`) y el
@@ -91,7 +108,12 @@ devuelve cada endpoint; también se ven en <http://localhost:8000/docs>.
   evento se mide cuánto se apartó cada precio de lo normal para esa época del año
   durante el evento y el mes siguiente, y ese desvío se aplica al pronóstico desde
   el mes `desde`. Si no hay precios del producto en el evento, `con_datos` es
-  `false` y el escenario no lo cambia.
+  `false` y el escenario no lo cambia. En los eventos, `confianza` es `baja` y
+  `advertencia` lo dice en palabras; cada producto trae su `revision`: si el
+  precio se movió al revés de lo esperado (bajó en unos bloqueos) o mucho más
+  de lo que cambió en realidad, `mostrado` es `false`, el escenario no se aplica
+  y `motivo` explica por qué. `senal` dice si el efecto se distingue de la
+  variación de un año normal.
 - `POST /menu` recibe `items` (`producto` y `cantidad` en la unidad del MAGA) y,
   opcionalmente, un escenario con los mismos campos. Devuelve el costo con los
   últimos precios reales y el costo esperado por mes; el rango total suma los

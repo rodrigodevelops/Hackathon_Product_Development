@@ -24,6 +24,11 @@ artefacto. Lo que conviene saber desde la API:
   `api/Dockerfile` (ya están).
 - El pronóstico parte del último mes con que se entrenó; se actualiza cuando se
   vuelve a correr `modelado.registrar` con datos nuevos.
+- Desde la v2 el modelo también explica: `load_model(...).unwrap_python_model()
+  .explicar(producto, horizonte)` devuelve las variables (SHAP) y el error
+  histórico; la API lo usa en `/explain`.
+- La imagen de la API copia `modelado/servir.py` y `modelado/modelos/`: si
+  cambian, reconstruye la API (`docker compose up -d --build api`).
 
 ## 1. Registra el modelo en MLflow
 

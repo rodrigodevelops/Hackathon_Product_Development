@@ -100,7 +100,11 @@ def test_alerts_sin_alza_con_ingenuo(cliente):
     # El ingenuo repite el último precio: nunca hay alza.
     r = cliente.get("/alerts")
     assert r.status_code == 200
-    assert r.json()["alertas"] == []
+    d = r.json()
+    # Siempre los mismos campos, aunque no haya alertas: listas vacías, no error.
+    assert d["alertas"] == [] and d["oportunidades"] == []
+    assert set(d) == {"umbral", "meses", "alertas", "oportunidades", "regla"}
+    assert d["regla"]["descripcion"] and d["regla"]["horizonte"] == 1
 
 
 def test_ingenuo_intervalo_segun_volatilidad():
@@ -142,9 +146,13 @@ def test_champion_y_respaldo_ingenuo():
                                            "lim_inf": 544.5, "lim_sup": 665.5}
         assert c.get("/forecast/tomate").json()["modelo"] == "ingenuo"
 
-        alertas = c.get("/alerts", params={"umbral": 0.2}).json()["alertas"]
-        assert [a["producto"] for a in alertas] == ["frijol-negro"]
-        assert alertas[0]["mes"] == "2026-10"
-        assert alertas[0]["cambio"] == pytest.approx(0.331)
+        # La regla mira el primer mes: el frijol sube 10 % (605 contra 550) y el tomate usa el ingenuo.
+        d = c.get("/alerts").json()
+        assert [a["producto"] for a in d["alertas"]] == ["frijol-negro"]
+        a = d["alertas"][0]
+        assert a["mes"] == "2026-08" and a["horizonte"] == 1 and a["nivel"] == "media" and a["tipo"] == "alza"
+        assert a["cambio"] == pytest.approx(0.1) and a["lim_inf"] == 544.5 and a["confianza"] == "normal"
+        assert d["oportunidades"] == [] and d["regla"]["umbral"] == pytest.approx(0.10)
+        assert c.get("/alerts", params={"umbral": 0.2}).json()["alertas"] == []
     finally:
         app.dependency_overrides.clear()

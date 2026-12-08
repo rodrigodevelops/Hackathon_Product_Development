@@ -141,3 +141,26 @@ def test_intervalo_no_se_cruza_con_ajuste_negativo(datos):
     modelo.calibracion = {h: -5.0 for h in modelo.horizontes}      # angosta muchísimo
     p = modelo.pronosticar(datos.copy(), 1)
     assert (p["lim_inf"] <= p["lim_sup"]).all()
+
+
+def test_pyfunc_explica_con_shap(datos, tmp_path):
+    from modelado.registrar import _paquete
+    from modelado.servir import PronosticoPrecio, exportar
+
+    modelo = LightGBMGlobal(nivel_calibracion=0.85, nombre="lightgbm_afinado")
+    E.fijar_semilla(E.SEMILLA, modelo)
+    modelo.entrenar(datos.copy())
+    errores = {"a": {"1": {"mape": 9.2, "mape_ingenuo": 12.0}}}
+    artefactos = exportar(modelo, datos, ["a"], tmp_path / "artefactos", extra={"errores": errores})
+    mlflow.pyfunc.save_model(str(tmp_path / "modelo"), python_model=PronosticoPrecio(), artifacts=artefactos,
+                             code_paths=[str(_paquete(tmp_path / "codigo"))])
+    pm = mlflow.pyfunc.load_model(str(tmp_path / "modelo")).unwrap_python_model()
+    e = pm.explicar("a", 1)
+    assert e["servido"] and e["variables"] and e["error_promedio_pct"] == 9.2
+    assert all(set(v) == {"variable", "descripcion", "efecto_pct"} for v in e["variables"])
+    # SHAP: la base más todas las contribuciones dan el cambio pronosticado.
+    c = pm.contribuciones[("a", 1)]
+    t = modelo.tabla(datos)
+    esperado = modelo.modelos[1]["precio"].predict(modelo._x(t, 1)[t["fecha"] == t["fecha"].max()])[0]
+    assert c["base"] + sum(c["variables"].values()) == pytest.approx(esperado, abs=1e-6)
+    assert pm.explicar("b", 1)["variables"] == [] and pm.explicar("a", 4)["servido"] is False
