@@ -91,10 +91,11 @@ def evaluar(filas: list[dict], umbral: float | None = None, margen: float | None
                                          f.get("confianza", "normal"), umbral, margen)
         if tipo is None:
             continue
-        a = {"producto": f["producto"], "tipo": tipo, "nivel": nivel, "horizonte": f.get("horizonte", HORIZONTE),
-             "mes": f["mes"], "precio_actual": round(f["precio_actual"], 2), "precio_esperado": round(f["precio"], 2),
-             "cambio_pct": round(cambio * 100, 1), "lim_inf": round(f["lim_inf"], 2),
-             "lim_sup": round(f["lim_sup"], 2), "confianza": f.get("confianza", "normal")}
+        a = {"producto": f["producto"], "tipo": tipo, "nivel": nivel, "horizonte": int(f.get("horizonte", HORIZONTE)),
+             "mes": f["mes"], "precio_actual": round(float(f["precio_actual"]), 2),
+             "precio_esperado": round(float(f["precio"]), 2), "cambio_pct": round(float(cambio) * 100, 1),
+             "lim_inf": round(float(f["lim_inf"]), 2), "lim_sup": round(float(f["lim_sup"]), 2),
+             "confianza": f.get("confianza", "normal")}
         (alzas if tipo == "alza" else bajas).append(a)
     alzas.sort(key=lambda a: a["cambio_pct"], reverse=True)
     bajas.sort(key=lambda a: a["cambio_pct"])

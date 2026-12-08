@@ -151,7 +151,7 @@ def test_comparacion_historica():
 
 def test_confianza():
     assert X.confianza(9.2, 12.0, 1)["nivel"] == "alta"
-    assert "9 %" in X.confianza(9.2, 12.0, 1)["texto"]
+    assert "9.2 %" in X.confianza(9.2, 12.0, 1)["texto"] and "29 %" in X.confianza(28.6, 31.8, 1)["texto"]
     assert X.confianza(18.0, 20.0, 1)["nivel"] == "media"
     assert X.confianza(5.0, 4.0, 1, baja=True)["nivel"] == "baja"
     assert X.confianza(None, None, 1)["nivel"] == "baja"

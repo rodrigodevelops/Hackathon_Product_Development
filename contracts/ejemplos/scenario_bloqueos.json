@@ -1,0 +1,142 @@
+{
+  "escenario": {
+    "id": "bloqueos-2023",
+    "nombre": "Paro nacional y bloqueos de carreteras",
+    "tipo": "social",
+    "descripcion": "Bloqueos en carreteras de todo el país durante más de diez días; afectaron el transporte de alimentos.",
+    "inicio": "2023-10",
+    "fin": "2023-10",
+    "meses_afectados": 2
+  },
+  "metodo": "Para cada producto se midió cuánto se apartó su precio de lo normal para esa época del año durante «Paro nacional y bloqueos de carreteras» y el mes siguiente, y ese mismo desvío se aplica al pronóstico desde agosto de 2026. Muestra qué pasaría si se repitiera lo de entonces; no es una predicción de que vaya a pasar. Si en un producto el precio se movió al revés de lo esperado, o mucho más de lo que cambió en realidad, no se aplica.",
+  "productos": [
+    {
+      "producto": "papa",
+      "nombre": "Papa Loman, lavada, grande, de primera",
+      "unidad": "Quintal",
+      "modelo": "precio_alerta-v2",
+      "con_datos": true,
+      "impacto": [
+        0.58,
+        -0.1071,
+        0.0
+      ],
+      "base": [
+        {
+          "mes": "2026-08",
+          "precio": 321.25,
+          "lim_inf": 259.67,
+          "lim_sup": 481.37
+        },
+        {
+          "mes": "2026-09",
+          "precio": 336.64,
+          "lim_inf": 201.13,
+          "lim_sup": 543.61
+        },
+        {
+          "mes": "2026-10",
+          "precio": 334.02,
+          "lim_inf": 211.0,
+          "lim_sup": 501.28
+        }
+      ],
+      "escenario": [
+        {
+          "mes": "2026-08",
+          "precio": 507.58,
+          "lim_inf": 410.28,
+          "lim_sup": 760.56
+        },
+        {
+          "mes": "2026-09",
+          "precio": 300.59,
+          "lim_inf": 179.59,
+          "lim_sup": 485.39
+        },
+        {
+          "mes": "2026-10",
+          "precio": 334.02,
+          "lim_inf": 211.0,
+          "lim_sup": 501.28
+        }
+      ],
+      "mes_mayor_impacto": "2026-08",
+      "cambio_maximo": 0.58,
+      "revision": {
+        "direccion_ok": true,
+        "senal": "clara",
+        "efecto_maximo_pct": 58.0,
+        "cambio_real_pct": 68.1,
+        "razon_vs_historia": 0.85,
+        "mostrado": true,
+        "motivo": null
+      }
+    },
+    {
+      "producto": "tomate",
+      "nombre": "Tomate de cocina, mediano, de primera",
+      "unidad": "Caja (45 - 50 lb)",
+      "modelo": "precio_alerta-v2",
+      "con_datos": true,
+      "impacto": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "base": [
+        {
+          "mes": "2026-08",
+          "precio": 117.94,
+          "lim_inf": 79.46,
+          "lim_sup": 160.08
+        },
+        {
+          "mes": "2026-09",
+          "precio": 118.88,
+          "lim_inf": 71.49,
+          "lim_sup": 190.85
+        },
+        {
+          "mes": "2026-10",
+          "precio": 119.97,
+          "lim_inf": 66.44,
+          "lim_sup": 172.96
+        }
+      ],
+      "escenario": [
+        {
+          "mes": "2026-08",
+          "precio": 117.94,
+          "lim_inf": 79.46,
+          "lim_sup": 160.08
+        },
+        {
+          "mes": "2026-09",
+          "precio": 118.88,
+          "lim_inf": 71.49,
+          "lim_sup": 190.85
+        },
+        {
+          "mes": "2026-10",
+          "precio": 119.97,
+          "lim_inf": 66.44,
+          "lim_sup": 172.96
+        }
+      ],
+      "mes_mayor_impacto": null,
+      "cambio_maximo": 0.0,
+      "revision": {
+        "direccion_ok": false,
+        "senal": "dentro de la variación normal",
+        "efecto_maximo_pct": -39.7,
+        "cambio_real_pct": -22.5,
+        "razon_vs_historia": 1.77,
+        "mostrado": false,
+        "motivo": "en este producto el precio bajó durante el evento, contra lo esperado: no se aplica"
+      }
+    }
+  ],
+  "confianza": "baja",
+  "advertencia": "Confianza baja: hay pocos eventos parecidos en la historia, así que el efecto es una aproximación de lo que pasó entonces, no una predicción."
+}

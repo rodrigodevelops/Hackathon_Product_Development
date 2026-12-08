@@ -1,0 +1,78 @@
+{
+  "producto": "tomate",
+  "recomendacion": "comprar_ahora",
+  "resumen": "El último precio real de tomate de cocina (julio de 2026) es Q100.15 por caja (45 - 50 lb). Para octubre de 2026 se espera Q119.97, con un rango probable de Q66.44 a Q172.96 (+19.8 %). Recomendación: conviene comprar ahora, antes del alza.",
+  "cifras_no_verificadas": [],
+  "generado_por": "plantilla",
+  "pronostico": {
+    "producto": "tomate",
+    "unidad": "Caja (45 - 50 lb)",
+    "modelo": "precio_alerta-v2",
+    "ultimo_dato_real": "2026-07",
+    "ultimo_precio": 100.15,
+    "pronostico": [
+      {
+        "mes": "2026-08",
+        "precio": 117.94,
+        "lim_inf": 79.46,
+        "lim_sup": 160.08
+      },
+      {
+        "mes": "2026-09",
+        "precio": 118.88,
+        "lim_inf": 71.49,
+        "lim_sup": 190.85
+      },
+      {
+        "mes": "2026-10",
+        "precio": 119.97,
+        "lim_inf": 66.44,
+        "lim_sup": 172.96
+      }
+    ]
+  },
+  "contexto": {
+    "horizonte": 1,
+    "variables": [
+      {
+        "variable": "tendencia reciente",
+        "descripcion": "cómo cambió el precio en los últimos 1 a 3 meses",
+        "efecto_pct": 11.2
+      },
+      {
+        "variable": "distancia al promedio reciente",
+        "descripcion": "qué tan lejos está el precio de su promedio de 3 y 12 meses",
+        "efecto_pct": 3.8
+      },
+      {
+        "variable": "producto",
+        "descripcion": "el comportamiento propio de este producto",
+        "efecto_pct": 3.3
+      },
+      {
+        "variable": "mes del año",
+        "descripcion": "el mes que se pronostica y si es época de lluvia",
+        "efecto_pct": -1.4
+      }
+    ],
+    "cambio_base_pct": 0.3,
+    "comparacion": {
+      "mes": "2026-08",
+      "mes_anio_pasado": "2025-08",
+      "precio_mismo_mes_anio_pasado": 93.5,
+      "promedio_mismo_mes_3_anios": 173.79,
+      "anios_promedio": [
+        2023,
+        2024,
+        2025
+      ]
+    },
+    "confianza": {
+      "nivel": "baja",
+      "horizonte": 1,
+      "error_promedio_pct": 28.6,
+      "error_ingenuo_pct": 31.8,
+      "texto": "En este producto, a 1 mes, el pronóstico se equivocó en promedio 29 % en los últimos 3 años (backtesting)."
+    }
+  }
+}

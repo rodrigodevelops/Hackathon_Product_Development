@@ -149,6 +149,7 @@ def aplicar(producto: str, escenario: str, horizonte: int, base: dict, historial
     perfil = perfil_evento(historial, inicio, fin)
     rev = revisar(historial, inicio, fin, info["direccion"], perfil)
     i = impacto_por_mes(perfil, 1, horizonte)[horizonte - 1] if rev["mostrar"] else 0.0
+    base = {k: float(base[k]) for k in ("precio", "lim_inf", "lim_sup")}
     con = {k: round(base[k] * (1 + i), 2) for k in ("precio", "lim_inf", "lim_sup")}
     return {"producto": producto, "escenario": escenario, "nombre": info["nombre"], "horizonte": horizonte,
             "mes": mes, "base": {k: round(base[k], 2) for k in ("precio", "lim_inf", "lim_sup")},

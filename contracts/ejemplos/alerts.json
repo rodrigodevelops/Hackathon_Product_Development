@@ -1,0 +1,49 @@
+{
+  "umbral": 0.1,
+  "meses": 3,
+  "alertas": [],
+  "oportunidades": [
+    {
+      "producto": "papa",
+      "nombre": "Papa Loman, lavada, grande, de primera",
+      "unidad": "Quintal",
+      "mes": "2026-08",
+      "precio_actual": 401.3,
+      "precio_esperado": 321.25,
+      "cambio": -0.1995,
+      "modelo": "precio_alerta-v2",
+      "tipo": "baja",
+      "nivel": "media",
+      "horizonte": 1,
+      "lim_inf": 259.67,
+      "lim_sup": 481.37,
+      "confianza": "normal"
+    },
+    {
+      "producto": "limon-persa",
+      "nombre": "Limón Persa, mediano",
+      "unidad": "Millar (110 kg)",
+      "mes": "2026-08",
+      "precio_actual": 365.22,
+      "precio_esperado": 309.53,
+      "cambio": -0.1525,
+      "modelo": "precio_alerta-v2",
+      "tipo": "baja",
+      "nivel": "media",
+      "horizonte": 1,
+      "lim_inf": 260.08,
+      "lim_sup": 427.2,
+      "confianza": "normal"
+    }
+  ],
+  "regla": {
+    "umbral": 0.1,
+    "margen": 0.2,
+    "nivel_alto": 0.2,
+    "horizonte": 1,
+    "descripcion": "Alerta de alza si el precio esperado a 1 mes sube 10% o más, el intervalo no prevé una baja de más de 20% y el producto no es de baja confianza. Nivel alta desde 20%. La alerta de baja (oportunidad de compra) es la regla espejo.",
+    "precision": 0.7049,
+    "sensibilidad": 0.256,
+    "alertas_mes_promedio": 1.6944
+  }
+}

@@ -37,7 +37,10 @@ def resumen(productos: list[dict], meses: int) -> pd.DataFrame:
 def tarjeta_alerta(a: dict, tendencia: list[float]) -> None:
     with st.container(border=True):
         st.markdown(f"**{nombre_corto(a['nombre'])}**")
-        st.badge(a["unidad"], icon=":material/scale:", color="gray")
+        with st.container(horizontal=True, gap="small"):
+            st.badge(f"Alza {a.get('nivel', 'media')}", icon=":material/trending_up:",
+                     color="red" if a.get("nivel") == "alta" else "orange")
+            st.badge(a["unidad"], icon=":material/scale:", color="gray")
         st.metric(f"Esperado en {mes_largo(a['mes'])}", quetzales(a["precio_esperado"]),
                   chart_data=tendencia + [a["precio_esperado"]], chart_type="area",
                   **delta_de_precio(a["cambio"]))
@@ -77,7 +80,9 @@ with st.container(horizontal=True, gap="small"):
 
 try:
     with st.spinner("Preparando el resumen..."):
-        alertas = cliente.alertas(umbral, meses)["alertas"]
+        respuesta_alertas = cliente.alertas(umbral, meses)
+        alertas = respuesta_alertas["alertas"]
+        oportunidades = respuesta_alertas.get("oportunidades", [])
         tabla = resumen(productos, meses)
 except cliente.ErrorAPI as e:
     st.error(str(e), icon=":material/error:")
@@ -87,8 +92,9 @@ except cliente.ErrorAPI as e:
 mayor = tabla.loc[tabla["Cambio esperado"].idxmax()]
 k1, k2, k3 = st.columns(3)
 k1.metric("Productos que seguimos", len(tabla), border=True, height="stretch")
-k2.metric(f"Suben {umbral:.0%} o más", len(alertas), border=True, height="stretch",
-          help=f"Productos cuyo precio esperado sube al menos {umbral:.0%} en los próximos {meses} meses.")
+k2.metric("Alertas de alza", len(alertas), border=True, height="stretch",
+          help=(respuesta_alertas.get("regla") or {}).get("descripcion",
+                f"Productos cuyo precio esperado sube al menos {umbral:.0%} el próximo mes."))
 if mayor["Cambio esperado"] >= 0.0005:
     k3.metric("Mayor alza esperada", cambio_con_flecha(mayor["Cambio esperado"]), border=True, height="stretch",
               delta=mayor["Producto"], delta_color="off", delta_arrow="off")
@@ -107,10 +113,19 @@ if alertas:
 else:
     with st.container(border=True):
         st.markdown(f":material/check_circle: **Sin alertas por ahora.** Ningún producto sube "
-                    f"{umbral:.0%} o más en los próximos {meses} meses.")
+                    f"{umbral:.0%} o más el próximo mes con suficiente seguridad.")
         if (tabla["Modelo"] == "ingenuo").all():
             st.caption("Los pronósticos todavía usan un modelo simple que repite el último precio, "
                        "por eso no anticipan alzas. Las alertas aparecerán con el modelo entrenado.")
+
+# --- Oportunidades de compra ---------------------------------------------------------------
+if oportunidades:
+    st.subheader("Oportunidades de compra")
+    st.caption("Productos que se espera que bajen el próximo mes: puede convenir esperar para comprarlos.")
+    for o in oportunidades:
+        st.markdown(f"- **{nombre_corto(o['nombre'])}**: de {quetzales(o['precio_actual'])} a "
+                    f"{quetzales(o['precio_esperado'])} en {mes_largo(o['mes'])} "
+                    f"({cambio_con_flecha(o['cambio'])})")
 
 # --- Todos los productos --------------------------------------------------------------
 st.subheader("Todos los productos")

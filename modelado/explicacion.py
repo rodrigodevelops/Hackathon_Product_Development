@@ -89,7 +89,8 @@ def confianza(error_pct: float | None, error_ingenuo_pct: float | None, horizont
                 "error_ingenuo_pct": error_ingenuo_pct, "texto": "No hay error histórico para este producto."}
     nivel = "baja" if baja or error_pct > 25 else ("media" if error_pct > 10 else "alta")
     meses = "1 mes" if horizonte == 1 else f"{horizonte} meses"
-    texto = (f"En este producto, a {meses}, el pronóstico se equivocó en promedio {error_pct:.0f} % "
+    cifra = f"{error_pct:.0f}" if error_pct >= 10 else f"{error_pct:.1f}"
+    texto = (f"En este producto, a {meses}, el pronóstico se equivocó en promedio {cifra} % "
              "en los últimos 3 años (backtesting).")
     if baja:
         texto += " El modelo entrenado no le gana a repetir el último precio, por eso se usa el modelo simple."
