@@ -1,0 +1,2 @@
+version,alias,modelo,entrenamiento_hasta,mape_prueba,cobertura_80_prueba,mape_validacion,cobertura_80_validacion,mejora_vs_ingenuo_validacion_pct,productos_servidos,dataset_version,run_id,uri
+1,champion,lightgbm_afinado,2026-07,18.755,80.5,16.43,95.0,34.865,16,7f9d3445c05b,0689ae9916a541cf9eb671d182e506f4,models:/precio_alerta/1

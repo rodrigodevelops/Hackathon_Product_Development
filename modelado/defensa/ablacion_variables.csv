@@ -1,0 +1,9 @@
+paso,corrida,grupo_agregado,n_variables,mape,mape_h1,mape_h2,mape_h3,cambio_mape_pct,veredicto,cobertura_80,prueba_desde,prueba_hasta,run_id
+1,01 · rezagos,rezagos,5,15.426,11.598,16.579,18.102,,punto de partida,78.755,2020-02,2023-01,7c4aab1e671e4672bb8b085d97579548
+2,02 · + producto,producto,6,14.483,11.158,15.287,17.003,-6.119,aporta,74.383,2020-02,2023-01,1d07bef82b53405cb00a29a9acef6a65
+3,03 · + medias,medias,8,13.832,10.966,14.398,16.132,-4.49,aporta,74.177,2020-02,2023-01,8fb206f5cab44b458f5c8c5fd05f392d
+4,04 · + volatilidad,volatilidad,9,13.769,10.946,14.352,16.009,-0.457,empate,74.023,2020-02,2023-01,52242113a1ab46368987e5ea1b2cc7a2
+5,05 · + estacional,estacional,10,13.397,10.673,13.993,15.524,-2.705,aporta,75.051,2020-02,2023-01,b48ff0b81dc842839b2e302ffed53daa
+6,06 · + calendario,calendario,12,13.334,10.641,13.926,15.435,-0.468,empate,77.16,2020-02,2023-01,181923ca5af449c58ed3027e77cd100e
+7,07 · + lluvia,lluvia,15,13.329,10.549,13.893,15.546,-0.035,empate,78.086,2020-02,2023-01,37976554821e416ca201a79109100ebf
+8,08 · + eventos,eventos,19,13.372,10.685,13.875,15.555,0.318,empate,77.366,2020-02,2023-01,9eedc147418f4f4590914a5dfe4b1f5e

@@ -1,0 +1,10 @@
+combinacion,corrida,elegida,cambios,mape,mape_h1,mape_h2,mape_h3,cobertura_80,ancho_intervalo_pct,mejora_vs_ingenuo_pct,prueba_desde,prueba_hasta,run_id
+min_hoja_50,lightgbm · min_hoja_50,False,{'parametros': {'min_child_samples': 50}},13.271,10.626,13.762,15.424,75.154,41.543,28.169,2020-02,2023-01,2aea3021f4ef4dc7a68e03d02ed14b29
+iter_600_lr_003,lightgbm · iter_600_lr_003,False,"{'parametros': {'n_estimators': 600, 'learning_rate': 0.03}}",13.276,10.67,13.793,15.367,75.823,42.085,28.138,2020-02,2023-01,e731dce6eb26483aaedec065caddf8e2
+iter_250,lightgbm · iter_250,False,{'parametros': {'n_estimators': 250}},13.331,10.627,13.905,15.461,77.366,43.083,27.844,2020-02,2023-01,544e4a895125438aa9449035d5784141
+calibrar_90,lightgbm · calibrar_90,False,{'nivel_calibracion': 0.9},13.334,10.641,13.926,15.435,87.243,54.124,27.827,2020-02,2023-01,826416c832e449c2ac6910a807f6a91e
+calibrar_85,lightgbm · calibrar_85,True,{'nivel_calibracion': 0.85},13.334,10.641,13.926,15.435,81.43,46.532,27.827,2020-02,2023-01,8a82aef152074804a6b8e08ecdff4b0a
+recalibrar,lightgbm · recalibrar,False,{'recalibrar': True},13.334,10.641,13.926,15.435,77.469,43.04,27.827,2020-02,2023-01,4fb209d25ec947f3be785421b7baaa86
+actual,lightgbm · actual,False,ninguno,13.334,10.641,13.926,15.435,77.16,42.12,27.827,2020-02,2023-01,fa7a604f7e6d480aa225de89347dc9c8
+hojas_31,lightgbm · hojas_31,False,{'parametros': {'num_leaves': 31}},13.351,10.784,13.941,15.329,76.235,40.947,27.734,2020-02,2023-01,21f4094744da4ac1a2c3d487b4e6b199
+sin_producto,lightgbm · sin_producto,False,{'usar_producto': False},14.185,11.089,14.85,16.616,76.492,43.453,23.22,2020-02,2023-01,7022406b42b74aafbf36b3bc19d337d1

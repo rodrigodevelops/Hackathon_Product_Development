@@ -50,9 +50,10 @@ def _columnas(df: pd.DataFrame, columnas: list[str]) -> pd.DataFrame:
 def comparacion_modelos() -> tuple[pd.DataFrame, pd.DataFrame]:
     from modelado.modelos import ORDEN
 
-    r = corridas(seguimiento.EXPERIMENTOS["modelos"], "tags.etapa IN ('línea base', 'candidato')")
-    if r.empty:
-        return r, r
+    r = corridas(seguimiento.EXPERIMENTOS["modelos"])       # MLflow no acepta IN en las etiquetas
+    if r.empty or "etapa" not in r.columns:
+        return pd.DataFrame(), pd.DataFrame()
+    r = r[r["etapa"].isin(["línea base", "candidato"])]
     r = r.set_index("corrida")
     r = r.loc[[m for m in ORDEN if m in r.index] + [m for m in r.index if m not in ORDEN]]
     tabla = _columnas(r, ["familia", "etapa", *GLOBALES, "n_variables", "prueba_desde", "prueba_hasta",
@@ -102,6 +103,7 @@ def modelo_final() -> pd.DataFrame:
         return pd.DataFrame()
     filas = []
     for v in versiones:
+        v = cliente.get_model_version(NOMBRE_MODELO, v.version)     # search no trae los alias
         run = cliente.get_run(v.run_id) if v.run_id else None
         m = run.data.metrics if run else {}
         p = run.data.params if run else {}
