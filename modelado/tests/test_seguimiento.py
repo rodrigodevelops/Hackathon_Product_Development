@@ -132,3 +132,12 @@ def test_pyfunc_cumple_el_contrato_y_da_lo_mismo(datos, tmp_path):
     # "b" no se sirve y el horizonte 4 no se evaluó: la API usará el ingenuo.
     assert m.predict(pd.DataFrame({"producto_id": ["b"] * 3, "horizonte": [1, 2, 3]})).empty
     assert m.predict(pd.DataFrame({"producto_id": ["a"] * 4, "horizonte": [1, 2, 3, 4]})).empty
+
+
+def test_intervalo_no_se_cruza_con_ajuste_negativo(datos):
+    modelo = LightGBMGlobal()
+    E.fijar_semilla(E.SEMILLA, modelo)
+    modelo.entrenar(datos.copy())
+    modelo.calibracion = {h: -5.0 for h in modelo.horizontes}      # angosta muchísimo
+    p = modelo.pronosticar(datos.copy(), 1)
+    assert (p["lim_inf"] <= p["lim_sup"]).all()

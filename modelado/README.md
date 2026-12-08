@@ -15,6 +15,12 @@
 | `comparar.py` | Corre los modelos en orden y arma la tabla comparativa |
 | `afinar.py` | Afina el mejor modelo con pocas combinaciones, sin usar la prueba |
 | `elegir.py` | Criterio de elección, confianza por producto y validación final (una vez) |
+| `seguimiento.py` | Registro en MLflow: experimentos, qué se guarda en cada corrida, prueba de conexión |
+| `variables.py` | Ablación: grupos de variables agregados uno a uno a LightGBM |
+| `servir.py` | El ganador como pyfunc de MLflow, con lo que necesita para pronosticar |
+| `registrar.py` | Entrena el ganador con todos los datos, lo registra como `precio_alerta` y lo prueba |
+| `defensa.py` | Tablas para la defensa sacadas de MLflow con `mlflow.search_runs()` |
+| `defensa/` | Las tablas exportadas (CSV con `run_id` y `README.md`) |
 | `confianza_productos.csv` | Confianza de cada producto: "baja" si ningún modelo le gana al ingenuo |
 | `regiones_productos.yml` | Región productora de cada producto, para la lluvia (propuesta a validar) |
 | `diccionario_variables.md` | Nombre, descripción, fuente y rezago de cada columna del dataset |
@@ -98,7 +104,9 @@ from modelado import evaluacion as E
 
 res = E.evaluar_backtesting(modelo, dataset, horizontes=[1, 2, 3])
 carpeta = E.guardar_resultados(res)        # data/modelo/evaluacion/<modelo>/
-E.registrar_en_mlflow(res, carpeta)        # dentro de un run de MLflow
+
+# Con un nombre de corrida, además lo registra todo en MLflow (ver la sección MLflow):
+res = E.evaluar_backtesting(modelo, dataset, nombre_corrida="sarima", experimento="pronostico-modelos")
 ```
 
 El modelo necesita `nombre`, `entrenar(datos)` y `pronosticar(datos, horizonte)`, que devuelve `producto_id`,
@@ -135,8 +143,8 @@ python -m modelado.comparar --modelos sarima lightgbm
 
 Guarda cada modelo en `data/modelo/evaluacion/<modelo>/` (incluye `diagnostico_*.csv`: órdenes y fallos de
 SARIMA, escala de Prophet, importancia de LightGBM) y la comparación en `comparacion.csv` y
-`comparacion_por_producto.csv`. Con `MLFLOW_TRACKING_URI` definida registra un run por modelo en el
-experimento `precio_alerta_backtesting`, con `datos_version`.
+`comparacion_por_producto.csv`. Con `MLFLOW_TRACKING_URI` definida registra una corrida por modelo en el
+experimento `pronostico-modelos` (ver la sección MLflow).
 
 Para agregar un modelo: un archivo nuevo en `modelos/` con la interfaz, su nombre en `ORDEN` y en `crear()`
 (`modelos/__init__.py`).
@@ -152,3 +160,58 @@ python -m modelado.elegir --validar     # ganador, confianza por producto y vali
 Criterio, en orden: menor MAPE (empate dentro de 1 %), cobertura más cercana a 80 % (empate dentro de 1
 punto), el más simple. **Ganador: `lightgbm_afinado`**: MAPE 18.8 % y cobertura 80.5 % en la prueba; en la
 validación final, MAPE 16.4 % contra 25.2 % del ingenuo. Baja confianza: pargo y arroz.
+
+## MLflow
+
+El servidor es el servicio `mlflow` de `docker-compose.yml`: experimentos y Model Registry en la base `mlflow`
+de Postgres, archivos en el volumen `mlartifacts` (`/mlartifacts` dentro del contenedor), servidos por HTTP
+(`mlflow-artifacts:/...`), así que funcionan igual desde tu máquina y desde otros contenedores. La dirección sale
+de `MLFLOW_TRACKING_URI`: `http://localhost:5000` en tu máquina (`.env`), `http://mlflow:5000` dentro de Docker.
+
+```
+docker compose up -d db mlflow
+python -m modelado.seguimiento       # prueba de conexión: crea una corrida en "prueba-conexion"
+```
+
+### Experimentos
+
+| Experimento | Corridas | Periodo |
+|---|---|---|
+| `pronostico-modelos` | Una por modelo (`ingenuo`, `sarima`, `lightgbm_afinado`...), `decisión · ganador` y `modelo final · <ganador>` | Prueba |
+| `pronostico-variables` | `01 · rezagos`, `02 · + producto`... un grupo de variables más en cada paso, y `decisión · variables` | Afinado |
+| `pronostico-ajuste` | `lightgbm · <combinación>` y `decisión · ajuste` | Afinado |
+
+Las variables y los hiperparámetros se deciden en el periodo de afinado (antes de la prueba), para no
+sobreajustar la prueba; la prueba solo compara modelos ya armados.
+
+### Qué guarda cada corrida
+
+| | |
+|---|---|
+| Parámetros | `modelo`, `familia`, `p_*` (hiperparámetros), `variables`, `n_variables`, `horizontes`, `entrenamiento_desde`, `prueba_desde`/`prueba_hasta`, `validacion_desde`/`validacion_hasta`, `semilla`, `datos_version`, `dataset_version`, `dvc_procesado_md5`, `git_commit` |
+| Métricas | `mape`, `mae`, `cobertura_80`, `ancho_intervalo_pct`, `sesgo_pct`, `mejora_vs_ingenuo_pct`, por horizonte (`mape_h1`...) y por producto (`producto/<id>/mape`, `.../mejora_vs_ingenuo_pct`, `.../cobertura_80`) |
+| Artefactos | `backtesting/` (detalle, métricas, periodos, config, diagnósticos) y `graficas/` (MAPE por producto y por horizonte) |
+| Dataset | El dataset del modelo como entrada, con su huella |
+| Etiquetas | `etapa`, `familia`, `periodo` y, en la ablación y el ajuste, el grupo o la combinación |
+
+Las corridas `decisión · ...` guardan la tabla con que se decidió y el criterio (`decision/`).
+
+### Correr todo
+
+```
+python -m modelado.comparar             # pronostico-modelos
+python -m modelado.afinar               # pronostico-ajuste
+python -m modelado.variables            # pronostico-variables
+python -m modelado.elegir --validar     # decisión · ganador (la validación final no se repite)
+python -m modelado.registrar            # precio_alerta, alias champion
+python -m modelado.defensa              # modelado/defensa/
+```
+
+### El modelo para la API
+
+`registrar.py` entrena el ganador con todos los datos y lo registra como `precio_alerta` (pyfunc de
+`servir.py`, contrato 3). Trae como artefactos los árboles, la calibración del intervalo y la historia de
+precios, así que la API no le manda nada más que `producto_id` y `horizonte`. Solo devuelve los productos en que
+el ganador le gana al ingenuo en la prueba y los horizontes 1 a 3; para lo demás la API usa su ingenuo.
+Antes de mover `champion` lo carga desde el registro y revisa que dé lo mismo que el modelo en memoria; el
+alias solo se mueve si no hay champion o si el nuevo no tiene peor MAPE en la prueba.

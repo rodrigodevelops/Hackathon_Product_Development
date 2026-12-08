@@ -177,6 +177,10 @@ class LightGBMGlobal:
         ajuste = self.calibracion[horizonte]
         inf = np.minimum(cambio["lim_inf"], cambio["lim_sup"]) - ajuste   # por si los cuantiles se cruzan
         sup = np.maximum(cambio["lim_inf"], cambio["lim_sup"]) + ajuste
+        # El ajuste es negativo cuando los cuantiles salen anchos; si angosta el intervalo de más, los límites
+        # se cruzan: quedan los dos en el punto medio (intervalo de ancho cero, que el backtesting penaliza).
+        medio = (inf + sup) / 2
+        inf, sup = np.minimum(inf, medio), np.maximum(sup, medio)
         return salida(t.loc[hoy, "producto_id"], mes_objetivo(datos, horizonte), np.exp(nivel + cambio["precio"]),
                       np.exp(nivel + inf), np.exp(nivel + sup))
 
