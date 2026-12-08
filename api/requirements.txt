@@ -8,6 +8,9 @@ python-dotenv>=1.0
 pandas>=2.2
 # Misma versión que el servidor de MLflow (mlflow/Dockerfile), para cargar los modelos.
 mlflow==3.17.2
+# Lo que necesita el modelo champion (precio_alerta, LightGBM) para cargarse; misma versión que
+# modelado/requirements.txt. Si falta, la API usa el ingenuo sin avisar.
+lightgbm==4.7.0
 # LLM vía OpenRouter (API compatible con OpenAI) y herramientas de LangChain.
 langchain-core==1.9.1
 langchain-openai==1.8.7

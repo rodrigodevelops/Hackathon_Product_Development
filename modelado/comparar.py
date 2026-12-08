@@ -5,35 +5,29 @@ Uso (desde la raíz del repositorio):
     python -m modelado.comparar --modelos sarima lightgbm
 
 Para cada modelo guarda sus resultados en data/modelo/evaluacion/<modelo>/ y, si existe la variable
-MLFLOW_TRACKING_URI, los registra en MLflow (experimento "precio_alerta_backtesting", un run por modelo).
-Al final escribe data/modelo/evaluacion/comparacion.csv y comparacion_por_producto.csv.
+MLFLOW_TRACKING_URI (entorno o .env), los registra en MLflow: experimento "pronostico-modelos", una corrida por
+modelo con el nombre del modelo (ver modelado/seguimiento.py). Al final escribe
+data/modelo/evaluacion/comparacion.csv y comparacion_por_producto.csv.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import time
 from pathlib import Path
 
 import pandas as pd
 
 from modelado import evaluacion as E
-from modelado import features
+from modelado import seguimiento
 from modelado.modelos import LINEAS_BASE, ORDEN, crear
 
-EXPERIMENTO = "precio_alerta_backtesting"
+EXPERIMENTO = seguimiento.EXPERIMENTOS["modelos"]
 
 
 def version_datos() -> str:
     """La versión de data/procesado (contrato de MLflow) o, si se usó el MAGA directo, la fuente."""
-    try:
-        from ingest.exportar import version_datos as v
-        return v()
-    except (FileNotFoundError, KeyError):
-        m = json.loads((features.DESTINO / "manifiesto.json").read_text(encoding="utf-8"))
-        return f"sin data/procesado: {m['fuente_precios']}"
+    return seguimiento.versiones()["datos_version"]
 
 
 def fila_comparacion(res: E.ResultadoEvaluacion, segundos: float) -> dict:
@@ -46,32 +40,21 @@ def fila_comparacion(res: E.ResultadoEvaluacion, segundos: float) -> dict:
             "minutos": segundos / 60}
 
 
-def _mlflow(res: E.ResultadoEvaluacion, carpeta: Path) -> None:
-    import mlflow
-
-    mlflow.set_experiment(EXPERIMENTO)
-    with mlflow.start_run(run_name=res.modelo):
-        mlflow.log_param("datos_version", version_datos())
-        config = json.loads((carpeta / "config.json").read_text(encoding="utf-8"))
-        mlflow.log_param("dataset_version", config.get("dataset_version", ""))
-        mlflow.log_param("modelo", res.modelo)
-        for k, v in (res.config.get("parametros") or {}).items():
-            mlflow.log_param(f"p_{k}", str(v)[:500])
-        E.registrar_en_mlflow(res, carpeta)
+def etapa(nombre: str) -> str:
+    return "línea base" if nombre in LINEAS_BASE else "candidato"
 
 
 def comparar(modelos: list[str], dataset: pd.DataFrame, destino: Path = E.DESTINO,
              con_mlflow: bool | None = None) -> pd.DataFrame:
-    con_mlflow = bool(os.environ.get("MLFLOW_TRACKING_URI")) if con_mlflow is None else con_mlflow
+    con_mlflow = seguimiento.hay_servidor() if con_mlflow is None else con_mlflow
     filas, por_producto = [], {}
     for nombre in modelos:
         inicio = time.perf_counter()
-        res = E.evaluar_backtesting(crear(nombre), dataset)
+        res = E.evaluar_backtesting(crear(nombre), dataset, nombre_corrida=nombre if con_mlflow else None,
+                                    experimento=EXPERIMENTO,
+                                    etiquetas={"etapa": etapa(nombre), "periodo": "prueba"})
         segundos = time.perf_counter() - inicio
-        res.config["minutos"] = round(segundos / 60, 2)
-        carpeta = E.guardar_resultados(res, destino)
-        if con_mlflow:
-            _mlflow(res, carpeta)
+        E.guardar_resultados(res, destino)
         filas.append(fila_comparacion(res, segundos))
         por_producto[nombre] = res.resumen["por_producto"]["mape"]
         f = filas[-1]

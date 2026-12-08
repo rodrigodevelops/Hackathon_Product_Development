@@ -114,6 +114,9 @@ class ProphetProducto:
 
     # -- para guardar con los resultados -------------------------------------------------------------
 
+    def variables_usadas(self) -> list[str]:
+        return ["log_precio", *(EVENTOS if self.con_eventos else [])]
+
     def parametros(self) -> dict:
         return {"con_eventos": self.con_eventos, "escalas": list(self.escalas), "yearly_seasonality": True,
                 "interval_width": NIVEL_INTERVALO}

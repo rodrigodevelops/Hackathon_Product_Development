@@ -82,5 +82,6 @@ def descripcion_modelo(modelo: str) -> str:
         return ("Modelo ingenuo: repite el último precio real. El rango muestra cuánto "
                 "se han movido los precios de este producto en plazos iguales durante "
                 "los últimos 10 años (90 % de confianza).")
-    return (f"Modelo entrenado ({modelo}), registrado en MLflow. El rango es su "
-            "intervalo de confianza.")
+    return (f"Modelo entrenado ({modelo}), registrado en MLflow: LightGBM con la historia "
+            "de precios de todos los productos. El rango es su intervalo del 80 %: en las "
+            "pruebas con meses pasados, el precio real cayó dentro 8 de cada 10 veces.")

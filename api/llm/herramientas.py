@@ -42,7 +42,7 @@ def tipo_de_pronostico(modelo: str) -> str:
     """El LLM no ve el nombre técnico del modelo (lo confundía): ve qué significa."""
     if modelo == "ingenuo":
         return "simple: repite el último precio real; el rango muestra cuánto suele variar"
-    return "modelo entrenado con la historia de precios; el rango es su intervalo de confianza"
+    return "modelo entrenado con la historia de precios; el rango es su intervalo del 80 %"
 
 
 def _fuera_de_rango(**valores: tuple[float, float, float]) -> str:
