@@ -18,6 +18,9 @@ aquí: evaluar_validacion_final() solo corre con confirmar=True, una vez elegido
 
 Métricas, en quetzales: MAPE, MAE, cobertura del intervalo al 80 %, ancho del intervalo y mejora sobre el
 ingenuo. Por horizonte, por producto, por producto y horizonte, y global.
+
+MLflow: con `nombre_corrida`, evaluar_backtesting() registra la corrida completa (parámetros, métricas,
+artefactos y dataset) en `experimento`. Ver modelado/seguimiento.py.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -164,11 +168,13 @@ class ResultadoEvaluacion:
     periodos: pd.DataFrame
     config: dict = field(default_factory=dict)
     diagnostico: dict[str, pd.DataFrame] = field(default_factory=dict)
+    run_id: str | None = None           # la corrida de MLflow, si se registró
 
 
 def evaluar_backtesting(modelo, dataset: pd.DataFrame, horizontes: list[int] = HORIZONTES,
                         referencia=None, semilla: int = SEMILLA,
-                        periodos: pd.DataFrame | None = None) -> ResultadoEvaluacion:
+                        periodos: pd.DataFrame | None = None, nombre_corrida: str | None = None,
+                        experimento: str | None = None, etiquetas: dict | None = None) -> ResultadoEvaluacion:
     """Backtesting con origen móvil y ventana expansiva sobre el periodo de prueba.
 
     Para cada mes de origen t: entrena con todo lo que se sabía hasta t, pronostica t+h para cada horizonte
@@ -178,7 +184,11 @@ def evaluar_backtesting(modelo, dataset: pd.DataFrame, horizontes: list[int] = H
 
     `referencia` es el modelo contra el que se mide la mejora (por omisión, Ingenuo()), evaluado en los
     mismos meses.
+
+    Con `nombre_corrida`, registra todo en MLflow, en `experimento` (por omisión "pronostico-modelos"), con
+    las `etiquetas` dadas; el run_id queda en el resultado. Necesita MLFLOW_TRACKING_URI.
     """
+    inicio = time.perf_counter()
     referencia = Ingenuo() if referencia is None else referencia
     periodos = definir_periodos(dataset) if periodos is None else periodos
     p = periodos.set_index("producto_id")
@@ -228,8 +238,15 @@ def evaluar_backtesting(modelo, dataset: pd.DataFrame, horizontes: list[int] = H
               "meses_validacion": MESES_VALIDACION}
     if hasattr(modelo, "parametros"):
         config["parametros"] = modelo.parametros()
+    config["variables"] = modelo.variables_usadas() if hasattr(modelo, "variables_usadas") else []
     diagnostico = modelo.diagnostico() if hasattr(modelo, "diagnostico") else {}
-    return ResultadoEvaluacion(modelo.nombre, det, resumir(det), periodos, config, diagnostico)
+    config["minutos"] = round((time.perf_counter() - inicio) / 60, 2)
+    res = ResultadoEvaluacion(modelo.nombre, det, resumir(det), periodos, config, diagnostico)
+    if nombre_corrida:
+        from modelado import seguimiento
+        res.run_id = seguimiento.registrar(res, nombre_corrida, experimento or seguimiento.EXPERIMENTOS["modelos"],
+                                           etiquetas, dataset)
+    return res
 
 
 def evaluar_validacion_final(modelo, dataset: pd.DataFrame, *, confirmar: bool = False,
@@ -312,19 +329,12 @@ def guardar_resultados(res: ResultadoEvaluacion, destino: Path = DESTINO) -> Pat
     return carpeta
 
 
-def registrar_en_mlflow(res: ResultadoEvaluacion, carpeta: Path) -> None:
-    """Dentro de un run de MLflow activo: métricas globales y por horizonte, y los archivos de `carpeta`."""
-    import mlflow
+def registrar_en_mlflow(res: ResultadoEvaluacion, carpeta: Path | None = None) -> None:
+    """Dentro de una corrida de MLflow activa: lo mismo que registra evaluar_backtesting(nombre_corrida=...).
+    `carpeta` ya no se usa (los archivos se escriben aparte); se deja para no romper llamadas anteriores."""
+    from modelado import seguimiento
 
-    g = res.resumen["global"].iloc[0]
-    metricas = {f"bt_{k}": float(g[k]) for k in ["mape", "mae", "cobertura_80", "mejora_vs_ingenuo_pct"]}
-    for h, fila in res.resumen["por_horizonte"].iterrows():
-        metricas[f"bt_mape_h{h}"] = float(fila["mape"])
-        metricas[f"bt_cobertura_80_h{h}"] = float(fila["cobertura_80"])
-    mlflow.log_metrics(metricas)
-    mlflow.log_params({"bt_semilla": res.config["semilla"], "bt_horizontes": res.config["horizontes"],
-                       "bt_origenes": "/".join(res.config["origenes"])})
-    mlflow.log_artifacts(str(carpeta), artifact_path="backtesting")
+    seguimiento.registrar_en_activa(res)
 
 
 def cargar_dataset() -> pd.DataFrame:

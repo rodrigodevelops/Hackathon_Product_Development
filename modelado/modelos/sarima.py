@@ -109,6 +109,9 @@ class Sarima:
 
     # -- para guardar con los resultados -------------------------------------------------------------
 
+    def variables_usadas(self) -> list[str]:
+        return ["log_precio"]
+
     def parametros(self) -> dict:
         return {"limites": self.limites, "respaldo": self.respaldo.nombre}
 

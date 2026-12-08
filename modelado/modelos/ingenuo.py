@@ -17,6 +17,9 @@ class Ingenuo:
 
     nombre = "ingenuo"
 
+    def variables_usadas(self) -> list[str]:
+        return ["precio"]
+
     def entrenar(self, datos: pd.DataFrame) -> None:
         self._datos, self._cuantiles = datos, {}
 

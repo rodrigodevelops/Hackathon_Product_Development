@@ -19,3 +19,5 @@ statsmodels==0.15.0
 pmdarima==2.1.1
 prophet==1.5.0
 lightgbm==4.7.0
+# Lee MLFLOW_TRACKING_URI del .env (modelado/seguimiento.py).
+python-dotenv==1.2.4

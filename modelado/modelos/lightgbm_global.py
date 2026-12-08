@@ -29,6 +29,21 @@ REZAGOS = [1, 2, 3, 6, 12]
 LLUVIA = ["lluvia_anom_lag_1", "lluvia_anom_lag_2", "lluvia_anom_lag_3"]
 EVENTOS = ["evento_clima", "evento_social", "evento_sanitario", "evento_economico"]
 VARIABLES = ("base", "externas", "eventos")
+# Grupos de variables, en el orden en que se agregan en la ablación (modelado/variables.py). "rezagos" va
+# siempre. Las columnas conservan el orden de siempre, así que "base" da exactamente el mismo modelo.
+GRUPOS = {
+    "rezagos":     [f"cambio_{k}" for k in REZAGOS],
+    "producto":    ["producto_id"],
+    "medias":      ["dist_media_3", "dist_media_12"],
+    "volatilidad": ["volatilidad_12"],
+    "estacional":  ["cambio_estacional"],
+    "calendario":  ["mes_objetivo", "lluvia_objetivo"],
+    "lluvia":      LLUVIA,
+    "eventos":     EVENTOS,
+}
+GRUPOS_BASE = ("rezagos", "producto", "medias", "volatilidad", "estacional", "calendario")
+GRUPOS_POR_VARIABLES = {"base": GRUPOS_BASE, "externas": (*GRUPOS_BASE, "lluvia"),
+                        "eventos": (*GRUPOS_BASE, "lluvia", "eventos")}
 CUANTILES = {"lim_inf": 0.10, "lim_sup": 0.90}
 PARAMETROS = {"num_leaves": 15, "min_child_samples": 20, "learning_rate": 0.05, "n_estimators": 400,
               "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8, "reg_lambda": 1.0,
@@ -40,14 +55,23 @@ NIVEL = 0.80
 class LightGBMGlobal:
     def __init__(self, variables: str = "base", horizontes: tuple[int, ...] = (1, 2, 3), parametros=None,
                  usar_producto: bool = True, recalibrar: bool = False, nombre: str | None = None,
-                 nivel_calibracion: float = NIVEL):
+                 nivel_calibracion: float = NIVEL, grupos: tuple[str, ...] | None = None):
         """usar_producto: el producto como variable categórica. recalibrar: recalcular el ajuste del intervalo
-        en cada origen con sus últimos 24 meses (se adapta a la volatilidad reciente) en vez de una sola vez."""
+        en cada origen con sus últimos 24 meses (se adapta a la volatilidad reciente) en vez de una sola vez.
+        grupos: los grupos de GRUPOS que usa el modelo; si se dan, mandan sobre `variables`."""
         if variables not in VARIABLES:
             raise ValueError(f"variables debe ser una de {VARIABLES}")
+        grupos = tuple(GRUPOS_POR_VARIABLES[variables] if grupos is None else grupos)
+        if not usar_producto:
+            grupos = tuple(g for g in grupos if g != "producto")
+        desconocidos = set(grupos) - set(GRUPOS)
+        if desconocidos or "rezagos" not in grupos:
+            raise ValueError(f"grupos debe incluir 'rezagos' y solo usar {list(GRUPOS)}")
+        self.grupos = tuple(g for g in GRUPOS if g in grupos)
         self.variables = variables
         self.nombre = nombre or ("lightgbm" if variables == "base" else f"lightgbm_{variables}")
-        self.usar_producto, self.recalibrar = usar_producto, recalibrar
+        self.usar_producto = "producto" in self.grupos
+        self.recalibrar = recalibrar
         # Cobertura objetivo de la calibración: más de 0.80 ensancha el intervalo cuando la historia
         # reciente es más volátil que la que se usó para calibrar.
         self.nivel_calibracion = nivel_calibracion
@@ -73,9 +97,9 @@ class LightGBMGlobal:
         t["dist_media_12"] = gn.transform(lambda s: s.rolling(12).mean()) - nivel
         t["volatilidad_12"] = gn.transform(lambda s: s.diff().rolling(12).std())
         t["_n"] = g.cumcount()
-        if self.variables in ("externas", "eventos"):
+        if "lluvia" in self.grupos:
             t[LLUVIA] = d[LLUVIA].to_numpy()
-        if self.variables == "eventos":
+        if "eventos" in self.grupos:
             t[EVENTOS] = d[EVENTOS].to_numpy()
         return t
 
@@ -91,7 +115,14 @@ class LightGBMGlobal:
         x["lluvia_objetivo"] = mes.between(5, 10).astype(int)
         # Lo que diría el ingenuo estacional: el precio del mismo mes un año antes, contra el de hoy.
         x["cambio_estacional"] = t.groupby("producto_id")["nivel"].shift(12 - h) - t["nivel"]
-        return x
+        return x[[c for c in x.columns if c in self.columnas()]]
+
+    def columnas(self) -> list[str]:
+        """Las variables que entran al modelo."""
+        return [c for g in self.grupos for c in GRUPOS[g]]
+
+    def variables_usadas(self) -> list[str]:
+        return self.columnas()
 
     # -- interfaz ------------------------------------------------------------------------------------
 
@@ -146,13 +177,18 @@ class LightGBMGlobal:
         ajuste = self.calibracion[horizonte]
         inf = np.minimum(cambio["lim_inf"], cambio["lim_sup"]) - ajuste   # por si los cuantiles se cruzan
         sup = np.maximum(cambio["lim_inf"], cambio["lim_sup"]) + ajuste
+        # El ajuste es negativo cuando los cuantiles salen anchos; si angosta el intervalo de más, los límites
+        # se cruzan: quedan los dos en el punto medio (intervalo de ancho cero, que el backtesting penaliza).
+        medio = (inf + sup) / 2
+        inf, sup = np.minimum(inf, medio), np.maximum(sup, medio)
         return salida(t.loc[hoy, "producto_id"], mes_objetivo(datos, horizonte), np.exp(nivel + cambio["precio"]),
                       np.exp(nivel + inf), np.exp(nivel + sup))
 
     # -- para guardar con los resultados -------------------------------------------------------------
 
     def parametros(self) -> dict:
-        return {"variables": self.variables, "horizontes": list(self.horizontes), **self.params,
+        return {"variables": self.variables, "grupos": list(self.grupos), "horizontes": list(self.horizontes),
+                **self.params,
                 "usar_producto": self.usar_producto, "recalibrar": self.recalibrar,
                 "nivel_calibracion": self.nivel_calibracion,
                 "calibracion_log": self.calibracion, "meses_calibracion": MESES_CALIBRACION}

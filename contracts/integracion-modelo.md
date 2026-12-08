@@ -9,6 +9,22 @@ lo puede cargar o `predict()` da error, pronostica con el modelo ingenuo
 (repite el último precio) **sin avisar**: la app sigue funcionando y nadie lo
 nota. Por eso el paso 6 (probarlo) es indispensable.
 
+## Estado
+
+Hecho con `python -m modelado.registrar` (ver la sección MLflow de
+[`modelado/README.md`](../modelado/README.md)): `precio_alerta` es LightGBM
+global (`lightgbm_afinado`), un pyfunc que trae su historia de precios como
+artefacto. Lo que conviene saber desde la API:
+
+- Pronostica **16 productos**. Arroz y frijol rojo (de los 10 activos) no los
+  devuelve porque el modelo no le gana al ingenuo en ellos: la API usa el ingenuo.
+- Solo evalúa **horizontes 1 a 3**. Si se piden más meses (`?meses=6`), no
+  devuelve nada para ese producto y la API usa el ingenuo para todos los meses.
+- Necesita `lightgbm==4.7.0` en `api/requirements.txt` y `libgomp1` en
+  `api/Dockerfile` (ya están).
+- El pronóstico parte del último mes con que se entrenó; se actualiza cuando se
+  vuelve a correr `modelado.registrar` con datos nuevos.
+
 ## 1. Registra el modelo en MLflow
 
 - Nombre del modelo registrado: **`precio_alerta`**.

@@ -5,8 +5,12 @@ los datos anteriores a la prueba (se cortan en el mes previo a la prueba, así q
 afinado" son 2020-02 a 2023-01). Ni el periodo de prueba ni la validación final intervienen. La combinación
 elegida se confirma después en la prueba, una sola vez.
 
+Con MLFLOW_TRACKING_URI, cada combinación queda como una corrida del experimento "pronostico-ajuste"
+("lightgbm · <combinación>"), y la elección como la corrida "decisión · ajuste", con la tabla y el criterio.
+
 Uso (desde la raíz del repositorio):
     python -m modelado.afinar
+    python -m modelado.afinar --sin-mlflow
 """
 
 from __future__ import annotations
@@ -17,7 +21,10 @@ import time
 import pandas as pd
 
 from modelado import evaluacion as E
+from modelado import seguimiento
 from modelado.modelos.lightgbm_global import PARAMETROS, LightGBMGlobal
+
+EXPERIMENTO = seguimiento.EXPERIMENTOS["ajuste"]
 
 # Pocas combinaciones: la actual, árboles más grandes, hojas con más datos, menos/más iteraciones, y dos
 # preguntas: ¿hace falta el producto como variable? ¿conviene recalibrar el intervalo en cada origen?
@@ -50,12 +57,19 @@ def crear(nombre: str) -> LightGBMGlobal:
     return LightGBMGlobal(nombre=f"lightgbm_{nombre}", **COMBINACIONES[nombre])
 
 
-def afinar(dataset: pd.DataFrame, combinaciones=tuple(COMBINACIONES), destino=E.DESTINO / "afinado") -> pd.DataFrame:
+def afinar(dataset: pd.DataFrame, combinaciones=tuple(COMBINACIONES), destino=E.DESTINO / "afinado",
+           con_mlflow: bool | None = None) -> pd.DataFrame:
+    con_mlflow = seguimiento.hay_servidor() if con_mlflow is None else con_mlflow
     datos = datos_de_afinado(dataset)
     filas = []
     for nombre in combinaciones:
         inicio = time.perf_counter()
-        res = E.evaluar_backtesting(crear(nombre), datos)
+        cambios = COMBINACIONES[nombre]
+        res = E.evaluar_backtesting(crear(nombre), datos,
+                                    nombre_corrida=f"lightgbm · {nombre}" if con_mlflow else None,
+                                    experimento=EXPERIMENTO,
+                                    etiquetas={"etapa": "ajuste", "periodo": "afinado (antes de la prueba)",
+                                               "combinacion": nombre, "cambios": str(cambios or "ninguno")})
         E.guardar_resultados(res, destino)
         g, h = res.resumen["global"].iloc[0], res.resumen["por_horizonte"]
         filas.append({"combinacion": nombre, "mape": g["mape"], **{f"mape_h{k}": h.loc[k, "mape"] for k in h.index},
@@ -70,7 +84,25 @@ def afinar(dataset: pd.DataFrame, combinaciones=tuple(COMBINACIONES), destino=E.
     tabla.attrs["periodo"] = f"{periodos['inicio_prueba'].min():%Y-%m} a {periodos['fin_prueba'].max():%Y-%m}"
     destino.mkdir(parents=True, exist_ok=True)
     tabla.round(3).to_csv(destino / "afinado.csv", lineterminator="\n")
+    if con_mlflow:
+        registrar_eleccion(tabla)
     return tabla
+
+
+def registrar_eleccion(tabla: pd.DataFrame) -> str:
+    """La corrida "decisión · ajuste": la tabla, la combinación elegida y el criterio."""
+    elegida = elegir(tabla)
+    criterio = ("Menor MAPE; entre las combinaciones a menos de 1 % de ese MAPE, la cobertura más cercana a 80 % "
+                "(1 punto = empate); si sigue el empate, la actual. Periodo de afinado: "
+                f"{tabla.attrs.get('periodo', '')} (antes de la prueba, para no sobreajustarla).\n")
+    return seguimiento.registrar_tabla(
+        "decisión · ajuste", EXPERIMENTO, {"afinado": tabla},
+        parametros_extra={"elegida": elegida, "cambios_elegidos": str(COMBINACIONES[elegida] or "ninguno"),
+                          "periodo": tabla.attrs.get("periodo", ""), "criterio": criterio.strip()},
+        metricas_extra={"mape_elegida": tabla.loc[elegida, "mape"],
+                        "cobertura_80_elegida": tabla.loc[elegida, "cobertura_80"],
+                        "mape_actual": tabla.loc["actual", "mape"] if "actual" in tabla.index else float("nan")},
+        etiquetas={"etapa": "ajuste", "elegida": elegida}, textos={"criterio.md": criterio})
 
 
 def elegir(tabla: pd.DataFrame, tolerancia: float = 0.01) -> str:
@@ -84,8 +116,9 @@ def elegir(tabla: pd.DataFrame, tolerancia: float = 0.01) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.parse_args(argv)
-    tabla = afinar(E.cargar_dataset())
+    ap.add_argument("--sin-mlflow", action="store_true", help="no registrar en MLflow aunque exista la variable")
+    args = ap.parse_args(argv)
+    tabla = afinar(E.cargar_dataset(), con_mlflow=False if args.sin_mlflow else None)
     print(f"\nPeriodo de afinado: {tabla.attrs['periodo']} · elegida: {elegir(tabla)}")
     print("Parámetros base:", PARAMETROS)
 
