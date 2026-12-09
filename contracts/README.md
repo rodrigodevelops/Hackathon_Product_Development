@@ -140,6 +140,11 @@ modelo champion).
 - Si `INGEST_TOKEN` tiene valor, lanzar y cancelar la ingesta exigen la cabecera
   `Authorization: Bearer <INGEST_TOKEN>` (401 si falta o no coincide). Consultar
   el avance no pide clave.
+- `GET /model` devuelve el modelo cargado (`EstadoModelo`: `modelo`, `version`,
+  `origen` "mlflow" o "respaldo", `cambio`). `POST /model/reload` vuelve a leer el
+  alias en MLflow, carga la versión nueva si cambió y recalcula `/alerts`; pide
+  la misma clave que `POST /ingest`. Lo llama el reentrenamiento
+  (`modelado/entrenar.py`) después de mover el alias.
 
 ### Correspondencia entre los endpoints y el modelado
 

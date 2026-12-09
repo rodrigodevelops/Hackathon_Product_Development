@@ -8,17 +8,20 @@ de Postgres (api.db) y se convierte la salida a los modelos de Pydantic del cont
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import date
 from functools import lru_cache
 
 from contracts.esquemas import (Alerta, Alertas, ComparacionHistorica, ConfianzaPronostico,
-                                ContextoExplicacion, Historial, InfluenciaVariable, Producto, Pronostico,
-                                PuntoPrecio, PuntoPronostico, ReglaAlerta)
+                                ContextoExplicacion, EstadoModelo, Historial, InfluenciaVariable, Producto,
+                                Pronostico, PuntoPrecio, PuntoPronostico, ReglaAlerta)
 from modelado import servicio_pronostico as SP
 
 from api.db import InfoProducto, Repositorio
 from api.modelo import Pronosticador
+
+log = logging.getLogger(__name__)
 
 
 class NoEncontrado(Exception):
@@ -159,6 +162,25 @@ def alertas(repo: Repositorio, modelo: Pronosticador, umbral: float | None = Non
                         oportunidades=[a_alerta(a) for a in r["oportunidades"]], regla=ReglaAlerta(**r["regla"]))
     _ALERTAS.update(firma=firma, valor=resultado)
     return resultado
+
+
+def estado_modelo(modelo: Pronosticador) -> EstadoModelo:
+    return EstadoModelo(modelo=modelo.nombre_champion or SP.INGENUO, version=modelo.version,
+                        origen=modelo.origen)
+
+
+def recargar_modelo(modelo: Pronosticador, repo: Repositorio | None = None) -> EstadoModelo:
+    """Carga la versión a la que apunta el alias, vacía las cachés (pronósticos, /alerts y último mes) y, con
+    `repo`, vuelve a calcular /alerts: así la primera persona que la pide no espera los pronósticos."""
+    r = modelo.recargar()
+    _ALERTAS.clear()
+    _ULTIMO.update(en=-1e9)
+    if repo is not None:
+        try:
+            alertas(repo, modelo)
+        except Exception as e:      # la base no responde: /alerts se calculará en la próxima petición
+            log.warning("No se pudo volver a calcular /alerts después de recargar el modelo: %s", e)
+    return EstadoModelo(**r)
 
 
 def contexto(repo: Repositorio, modelo: Pronosticador, pron: Pronostico) -> ContextoExplicacion:

@@ -308,3 +308,13 @@ class Ingesta(BaseModel):
     ya_en_curso: bool = Field(default=False, description="True si ya había una ejecución activa "
                                                         "y no se lanzó otra")
     tareas: list[TareaIngesta] = Field(default_factory=list, description="En el orden del DAG")
+
+
+class EstadoModelo(BaseModel):
+    """El modelo que está usando la API (GET /model y POST /model/reload)."""
+    modelo: str = Field(description="Nombre y versión del modelo en MLflow, o 'ingenuo' si no hay",
+                        examples=["precio_alerta-v3"])
+    version: str | None = Field(default=None, description="Versión en el Model Registry", examples=["3"])
+    origen: Literal["mlflow", "respaldo"] | None = Field(
+        default=None, description="'respaldo' si MLflow no respondió y se cargó la copia local")
+    cambio: bool = Field(default=False, description="True si la recarga cambió de versión")

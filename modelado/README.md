@@ -20,6 +20,7 @@
 | `servir.py` | El ganador como pyfunc de MLflow, con lo que necesita para pronosticar |
 | `servicio_pronostico.py` | Lo único que llama la API: carga el modelo y da pronóstico, alertas, escenarios y contexto |
 | `registrar.py` | Entrena el ganador con todos los datos, lo registra como `precio_alerta` y lo prueba |
+| `entrenar.py` | `reentrenar()`: el reentrenamiento mensual que llama Airflow (DAG `reentrenar_modelo`) o la terminal |
 | `defensa.py` | Tablas para la defensa sacadas de MLflow con `mlflow.search_runs()` |
 | `defensa/` | Las tablas exportadas (CSV con `run_id` y `README.md`) |
 | `alertas.py` | Regla de alertas, su calibración con el backtesting y `generar_alertas()` |
@@ -29,7 +30,7 @@
 | `confianza_productos.csv` | Confianza de cada producto: "baja" si ningún modelo le gana al ingenuo |
 | `regiones_productos.yml` | Región productora de cada producto, para la lluvia (propuesta a validar) |
 | `diccionario_variables.md` | Nombre, descripción, fuente y rezago de cada columna del dataset |
-| `tests/` | Pruebas de `features.py`, `evaluacion.py` y los modelos (`python -m pytest modelado`) |
+| `tests/` | Pruebas (`python -m pytest modelado`); `test_calidad_modelo.py` reúne las garantías del modelo y `test_entrenar.py` el reentrenamiento |
 
 ## Construir el dataset
 
@@ -61,8 +62,8 @@ entrenar = filas_para_entrenar(res.dataset)                     # sin las filas 
 ```
 
 `construir_dataset()` también recibe las tablas ya cargadas (`precios`, `eventos`, `lluvia`, `regiones`), por
-ejemplo para preparar las últimas filas antes de pronosticar. Para usarla en Airflow hay que agregar
-`pyarrow` a `airflow/requirements.txt` (para guardar el parquet).
+ejemplo para preparar las últimas filas antes de pronosticar. `airflow/requirements.txt` ya trae `pyarrow`,
+`lightgbm` y `matplotlib` para el reentrenamiento.
 
 ## Versionar con DVC
 
@@ -185,6 +186,7 @@ python -m modelado.seguimiento       # prueba de conexión: crea una corrida en 
 | `pronostico-modelos` | Una por modelo (`ingenuo`, `sarima`, `lightgbm_afinado`...), `decisión · ganador` y `modelo final · <ganador>` | Prueba |
 | `pronostico-variables` | `01 · rezagos`, `02 · + producto`... un grupo de variables más en cada paso, y `decisión · variables` | Afinado |
 | `pronostico-ajuste` | `lightgbm · <combinación>` y `decisión · ajuste` | Afinado |
+| `pronostico-reentrenamiento` | Cada mes: `candidato · <mes>`, `evaluación candidato · <mes>` (y `evaluación producción` si la receta cambió) y `decisión · <mes>`; o `sin_datos_nuevos` / `datos_invalidos` | Últimos 12 meses |
 
 Las variables y los hiperparámetros se deciden en el periodo de afinado (antes de la prueba), para no
 sobreajustar la prueba; la prueba solo compara modelos ya armados.
@@ -275,3 +277,36 @@ python -m modelado.escenarios --revisar
 `/explain` devuelve `contexto`: las variables que más movieron el pronóstico (SHAP de LightGBM, calculado
 por el modelo registrado con `explicar()`), el precio del mismo mes del año pasado y el promedio de 3
 años, y el error del modelo en ese producto. Ejemplos reales en `contracts/ejemplos/`.
+
+## Reentrenamiento (`entrenar.py`)
+
+`reentrenar()` mantiene al día el modelo en producción (`precio_alerta@champion`) solo cuando llega un mes
+nuevo. Lo corre el DAG `reentrenar_modelo` (una tarea por paso, todas llaman a funciones de `entrenar.py`) o la
+terminal:
+
+```
+python -m modelado.entrenar --solo-verificar   # ¿hay un mes nuevo?
+python -m modelado.entrenar                    # verifica, construye, valida, reentrena, evalúa y decide
+python -m modelado.entrenar --forzar           # aunque no haya mes nuevo (demo)
+python -m modelado.entrenar --permitir-salto   # si faltó una ingesta y el mes nuevo no es el siguiente
+```
+
+| Paso | Función | Qué revisa o hace |
+|---|---|---|
+| Datos nuevos | `verificar_datos_nuevos()` | Último mes con precio contra `entrenado_hasta` de la versión en producción. Si ese mes ya se evaluó (otra versión con la misma etiqueta), tampoco repite |
+| Dataset | `construir()` | `features.construir_dataset()` (sin lluvia si el ganador no la usa); el parquet queda en `data/modelo/reentrenamiento/<mes>/` |
+| Validación | `validar()` | Los 20 productos con precio en el mes nuevo, ningún precio ≤ 0, y el mes nuevo es el siguiente al último **evaluado** (aunque se haya rechazado: si no, un rechazo trabaría los meses siguientes) |
+| Candidato | `entrenar_candidato()` | El ganador (`eleccion.json`, o el modelo de la versión en producción) con los hiperparámetros de `modelos/`, con todos los datos. Versión nueva con etiquetas `entrenado_hasta`, `estado=candidato`, `modelo` |
+| Evaluación | `evaluar()` | `evaluar_backtesting()` en los últimos 12 meses (`REENTRENAR_MESES_EVALUACION`), candidato y producción en los mismos meses |
+| Decisión | `decidir()` | Aprueba si `mape_nuevo − mape_actual ≤ 1` punto (`REENTRENAR_MARGEN_MAPE`) |
+| Promoción | `promover()` | Mueve el alias solo si aprueba. Etiquetas `estado` (`produccion`, `anterior`, `rechazado`) y `motivo`; corrida `decisión · <mes>` con el motivo como nota. No borra versiones |
+| API | `refrescar_api()` | `POST /model/reload` a `API_URL` con `INGEST_TOKEN`. Si la API no responde no es error: la toma al arrancar o en 5 minutos |
+
+**Qué se compara.** El modelo en producción se evalúa con su receta (el `config.json` de su versión:
+grupos de variables, hiperparámetros, calibración), reentrenada en cada mes de origen con los mismos datos que
+el candidato. Con la misma receta (lo normal, mismos hiperparámetros) los dos dan el mismo MAPE y el candidato se
+promueve: lo que cambia es que aprende el mes nuevo. La regla detiene un cambio de receta (otro ganador o
+hiperparámetros) que empeore el modelo. Probado con los datos actuales: `--forzar` registró la v3, MAPE 18.25 %
+contra 18.25 % en 2025-08 a 2026-07, la promovió y la API la cargó en `POST /model/reload`.
+
+**Regresar a una versión anterior:** mover el alias `champion` a esa versión en MLflow y `POST /model/reload`.

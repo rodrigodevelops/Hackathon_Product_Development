@@ -225,14 +225,32 @@ cargar_precios_maga → cargar_eventos → cargar_clima → validar_datos → ex
 ```
 
 Cada tarea llama a los mismos scripts de `ingest/` que se corren a mano.
-`entrenar_modelos` corre `modelado/entrenar.py` cuando exista; mientras tanto
-solo avisa que está pendiente.
+`entrenar_modelos` corre `modelado/entrenar.py`, que desde ese DAG solo avisa
+que el reentrenamiento corre en su propio DAG:
 
-Para correrlo sin esperar al día 10: abre <http://localhost:8080>, entra al DAG
-`actualizar_datos` y presiona **Trigger**. O desde la terminal:
+El DAG `reentrenar_modelo` ([`airflow/dags/reentrenar_modelo.py`](airflow/dags/reentrenar_modelo.py))
+tiene el mismo horario, espera a que `actualizar_datos` termine `exportar_datos`
+y mantiene al día el modelo solo si llegó un mes nuevo (ver
+[Modelado](#modelado)):
+
+```
+esperar_ingesta → verificar_datos_nuevos → construir_dataset → validar_datos → reentrenar
+                → evaluar → decidir → promover → refrescar_alertas
+```
+
+Si no llegó un mes nuevo, `verificar_datos_nuevos` termina la ejecución y las
+demás tareas quedan como *skipped*. Lanzado a mano (**Trigger**) no espera a la
+ingesta: usa los datos que ya están en `data/procesado/`. En el formulario de
+Trigger, `forzar` reentrena aunque no haya mes nuevo (para la demo) y
+`permitir_salto` acepta un mes nuevo que no sea el siguiente al último evaluado.
+
+Para correrlos sin esperar al día 10: abre <http://localhost:8080>, entra al DAG
+y presiona **Trigger** (primero `actualizar_datos`, después `reentrenar_modelo`).
+O desde la terminal:
 
 ```powershell
 docker compose exec airflow-scheduler airflow dags trigger actualizar_datos
+docker compose exec airflow-scheduler airflow dags trigger reentrenar_modelo
 ```
 
 Las tareas corren dentro de Docker, así que se conectan a `db:5432` y a
@@ -261,6 +279,118 @@ Reglas para el equipo:
 - **Desde otro contenedor** (API, Airflow): `MLFLOW_TRACKING_URI=http://mlflow:5000`.
 - Si agregas un servicio que llame a MLflow con otro nombre de host, súmalo a
   `--allowed-hosts` en el compose; si no, MLflow responde 403.
+
+## Modelado
+
+Detalle de cada paso en [`modelado/README.md`](modelado/README.md); tablas de
+MLflow en [`modelado/defensa/`](modelado/defensa/README.md).
+
+**Datos.** Precios mensuales del MAGA. Regla: una serie por producto, siempre del
+mercado **La Terminal** (Ciudad de Guatemala), con **una sola medida** (la del
+MAGA, p. ej. quintal o caja de 45-50 lb) y el precio **al mayorista**, en
+quetzales. Los meses sin dato de 1 o 2 meses se interpolan; los errores de
+captura (3 veces el mes anterior y el siguiente) se corrigen, salvo durante un
+evento.
+
+**Productos.** Los 20 de [`modelado/seleccion_productos.csv`](modelado/seleccion_productos.csv):
+maíz blanco, tomate, papa, frijol negro, güisquil, arroz, zanahoria, repollo,
+limón persa, frijol rojo, pollo, cebolla con tallo, plátano maduro, papaya,
+pepino, naranja, pargo, lechuga, chile pimiento y cilantro. **Baja confianza**
+(ningún modelo le gana al ingenuo): **pargo y arroz**. Frijol rojo y pollo
+tampoco los sirve el ganador (el ingenuo es mejor); la API usa el ingenuo en
+esos 4 productos.
+
+**Modelos probados** (backtesting de 36 meses, 2023-05 a 2026-04, horizontes de 1 a 3 meses):
+
+| Modelo | MAPE | A 1 mes | Cobertura 80 % | Mejora vs. ingenuo |
+|---|---|---|---|---|
+| ingenuo (último precio) | 23.2 % | 16.3 % | 73 % | — |
+| ingenuo estacional | 28.4 % | 28.4 % | 70 % | −22 % |
+| SARIMA por producto | 19.2 % | 14.8 % | 76 % | 18 % |
+| Prophet | 24.3 % | 23.8 % | 57 % | −5 % |
+| LightGBM global | 18.8 % | 14.6 % | 75 % | 19 % |
+| **LightGBM afinado (ganador)** | **18.8 %** | **14.6 %** | **80.5 %** | **19 %** |
+
+Ganó **LightGBM afinado**: empata en MAPE con LightGBM y SARIMA queda 0.4 puntos
+atrás, pero su intervalo cubre el 80 % prometido (calibrado al 85 %), y es un
+solo modelo para todos los productos (SARIMA tarda 10 veces más). En la
+validación final (3 meses que no se usaron para elegir) tuvo MAPE 16.4 % contra
+25.2 % del ingenuo. Cada fila es una corrida del experimento
+`pronostico-modelos` en MLflow (con su `run_id` en `modelado/defensa/comparacion_modelos.csv`).
+
+**Variables.** Se quedaron, agregadas una a una en el periodo de afinado
+(experimento `pronostico-variables`): cambios contra 1, 2, 3, 6 y 12 meses
+antes, el producto, la distancia a las medias de 3 y 12 meses, la volatilidad
+de 12 meses, el cambio del mismo mes del año pasado, y el mes y la época de
+lluvia del mes pronosticado. Se descartaron la **lluvia** de la región
+productora y los **eventos** (bloqueos, tormentas, COVID): no mejoraron el
+MAPE (cambio relativo de −0.04 % y +0.3 %). RONI, tipo de cambio y petróleo no
+están en el repositorio.
+
+**Alertas.** A 1 mes: alza esperada de 10 % o más, un intervalo que no prevé
+una baja de más de 20 % y un producto que no sea de baja confianza (alta desde
+20 %). Calibrada en el backtesting: 7 de cada 10 alertas aciertan, pero avisa
+de 1 de cada 4 alzas. La baja es la regla espejo (oportunidad de compra).
+
+**Escenarios.** Al pronóstico se le aplica el desvío que tuvo cada producto en
+un evento real (bloqueos 2023, Eta e Iota 2020, COVID 2020), no un cambio de
+variables del modelo (no las usa). Se revisa la dirección y la magnitud antes
+de mostrarlo y siempre van con confianza "baja": hay pocos eventos parecidos.
+No hay escenarios de El Niño, sequía ni combustibles.
+
+### Reentrenamiento
+
+[`modelado/entrenar.py`](modelado/entrenar.py), función `reentrenar()`. Las
+tareas del DAG `reentrenar_modelo` solo llaman a sus funciones:
+
+1. **Datos nuevos:** si el último mes con precio no es más nuevo que el del
+   modelo en producción (o ya se evaluó), termina sin hacer nada.
+2. **Dataset** con `construir_dataset()`.
+3. **Validación:** los 20 productos tienen el mes nuevo, ningún precio es cero o
+   negativo y el mes es el siguiente al último evaluado. Si falla, no se entrena.
+4. **Reentrena** el ganador con los mismos hiperparámetros (sin volver a
+   buscar) y lo registra como versión nueva de `precio_alerta`, sin alias.
+5. **Evalúa** con `evaluar_backtesting()` en los últimos 12 meses, al candidato y
+   al modelo en producción en los mismos meses.
+6. **Decide:** se promueve si su MAPE no empeora más de 1 punto
+   (`REENTRENAR_MARGEN_MAPE`).
+7. **Promueve** moviendo el alias `champion` (el de producción, `MODELO_ALIAS`).
+   Si no aprueba, el alias se queda y el motivo queda en MLflow. Ninguna versión
+   se borra.
+8. **Refresca la API** (`POST /model/reload`): carga el modelo nuevo y vuelve a
+   calcular `/alerts`.
+
+Todo queda en MLflow, experimento `pronostico-reentrenamiento`: el candidato, su
+evaluación y la decisión (o la verificación, si no había datos nuevos).
+
+A mano, por ejemplo si Airflow falla en la demo (con MLflow levantado):
+
+```powershell
+python -m modelado.entrenar --solo-verificar   # ¿hay un mes nuevo?
+python -m modelado.entrenar                    # reentrena, evalúa y decide si lo hay
+python -m modelado.entrenar --forzar           # aunque no haya mes nuevo
+```
+
+Para regresar a una versión anterior, mueve el alias en la interfaz de MLflow
+(**Models → precio_alerta → versión → Aliases**) o con
+`MlflowClient().set_registered_model_alias("precio_alerta", "champion", "2")`,
+y después `POST /model/reload` (o espera 5 minutos).
+
+### Pruebas del modelado
+
+```powershell
+python -m pytest modelado                      # en tu máquina
+docker compose exec -w /opt/airflow/proyecto airflow-scheduler python -m pytest modelado -p no:cacheprovider
+```
+
+[`modelado/tests/test_calidad_modelo.py`](modelado/tests/test_calidad_modelo.py)
+reúne las garantías: sin fuga de datos, mismo formato, `lim_inf <= precio <=
+lim_sup` con precios positivos, reproducibilidad con la misma semilla, y un
+escenario sin cambios igual al pronóstico base.
+[`modelado/tests/test_entrenar.py`](modelado/tests/test_entrenar.py) simula el
+reentrenamiento mes a mes: el modelo que mejora se promueve, el que empeora no,
+y sin datos nuevos no hace nada. En la imagen de Airflow no están SARIMA ni
+Prophet: sus pruebas se saltan.
 
 ## API e interfaz
 
@@ -291,7 +421,7 @@ describe en el contrato 2 de [`contracts/README.md`](contracts/README.md).
 | `GET /health` | Estado de la API, Postgres y MLflow (200 o 503). |
 | `GET /products` | Productos que se pronostican y su último mes con dato real. |
 | `GET /prices/{producto}?desde=AAAA-MM` | Historial mensual de precios. |
-| `GET /forecast/{producto}?meses=1..6` | Pronóstico con su rango probable. |
+| `GET /forecast/{producto}?meses=1..3` | Pronóstico con su rango probable. |
 | `GET /alerts?umbral=0.10&meses=3` | Productos con alza esperada mayor o igual al umbral. |
 | `POST /explain` | Explicación del pronóstico en lenguaje sencillo y recomendación (comprar ahora, esperar o indiferente). |
 | `POST /chat` | Respuesta del asistente a una conversación. |
@@ -301,6 +431,8 @@ describe en el contrato 2 de [`contracts/README.md`](contracts/README.md).
 | `POST /ingest` | Lanza la ingesta (DAG `actualizar_datos`); responde enseguida. |
 | `GET /ingest/{ejecucion}` | Avance de una ingesta y de cada tarea. |
 | `POST /ingest/{ejecucion}/cancel` | Cancela una ingesta en cola o en curso. |
+| `GET /model` | Modelo cargado: versión en MLflow y si vino de la copia de respaldo. |
+| `POST /model/reload` | Vuelve a leer el alias, carga el modelo nuevo y recalcula `/alerts` (lo llama el reentrenamiento). |
 
 ### Variables de entorno de la API
 
@@ -313,12 +445,13 @@ Todas son opcionales: sin ellas la API arranca igual.
 | `OPENROUTER_MODEL` | Modelo de lenguaje. | `anthropic/claude-haiku-5.5`. |
 | `AIRFLOW_URL` | Dirección de Airflow para `POST /ingest`. | `http://localhost:8080` en tu máquina; dentro de Docker la pone el compose. |
 | `AIRFLOW_USERNAME`, `AIRFLOW_PASSWORD` | Credenciales con que la API pide el token de Airflow. | Usa el modo sin inicio de sesión que trae el compose. |
-| `INGEST_TOKEN` | Clave para lanzar o cancelar la ingesta. | Cualquiera puede hacerlo (bien en tu máquina y en la demo). En un servidor público, ponle una clave larga. |
+| `INGEST_TOKEN` | Clave para lanzar o cancelar la ingesta y para `POST /model/reload`. | Cualquiera puede hacerlo (bien en tu máquina y en la demo). En un servidor público, ponle una clave larga. |
 
 ### Cómo funciona
 
 - **Pronóstico:** usa el modelo `models:/precio_alerta@champion` de MLflow y
-  revisa cada 5 minutos si cambió, así que un modelo nuevo se toma sin reiniciar.
+  revisa cada 5 minutos si cambió, así que un modelo nuevo se toma sin reiniciar
+  (el reentrenamiento además llama a `POST /model/reload` para tomarlo enseguida).
   Si no hay champion, usa un modelo ingenuo: repite el último precio, con un
   rango del 90 % medido con cuánto se movió el precio en los últimos 10 años.
   El campo `modelo` de cada respuesta dice cuál se usó.
@@ -391,14 +524,15 @@ precio-alerta-gt/
 │   ├── validar.py       #   revisa que los datos estén listos para entrenar
 │   ├── exportar.py      #   foto de los datos limpios a data/procesado/
 │   └── tests/           #   pruebas con pytest
+├── modelado/            # dataset, modelos, evaluación y reentrenamiento (ver "Modelado")
 ├── api/                 # API en FastAPI (ver "API e interfaz")
 ├── frontend/            # interfaz en Streamlit
 ├── mlflow/Dockerfile    # servidor de MLflow con driver de Postgres
 ├── airflow/
-│   ├── Dockerfile       #   Airflow 3.3.2 con las dependencias de ingest/
+│   ├── Dockerfile       #   Airflow 3.3.2 con las dependencias de ingest/ y del reentrenamiento
 │   ├── requirements.txt #   librerías que usan las tareas
 │   ├── crear_bd.py      #   crea la base "airflow" si falta
-│   └── dags/            #   DAG mensual actualizar_datos
+│   └── dags/            #   DAG mensual actualizar_datos y reentrenar_modelo
 ├── scripts/
 │   ├── verificar.py     #   revisa que todo funcione (servicios, direcciones, datos, DAG)
 │   └── probar_mlflow.py #   prueba de punta a punta de MLflow

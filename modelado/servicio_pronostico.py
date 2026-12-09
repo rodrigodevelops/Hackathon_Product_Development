@@ -6,6 +6,7 @@ este módulo, no la API.
 
     ServicioPronostico          carga el modelo una vez y pronostica
         .cargar()               al arrancar la API: MLflow, o la copia de respaldo, o el ingenuo
+        .recargar()             vuelve a leer el alias ya (lo pide el reentrenamiento al promover)
         .pronosticar()          pronóstico de 1 a 3 meses con intervalo, desde los precios de Postgres
         .productos()            confianza de cada producto ("normal" o "baja")
         .contexto_explicacion() variables (SHAP), comparación histórica y error, para /explain y el LLM
@@ -83,6 +84,14 @@ class Punto:
     precio: float
     lim_inf: float
     lim_sup: float
+
+
+def coherente(fecha: date, precio: float, lim_inf: float, lim_sup: float) -> Punto:
+    """Un punto con lim_inf <= precio <= lim_sup. La mediana y los cuantiles de LightGBM se entrenan por
+    separado y, rara vez (2 de 2124 pronósticos del backtesting), el precio queda fuera del intervalo: el
+    límite se extiende hasta el precio. Los modelos entrenados desde este cambio ya lo hacen solos."""
+    precio, inf, sup = (round(float(v), 2) for v in (precio, lim_inf, lim_sup))
+    return Punto(fecha=fecha, precio=precio, lim_inf=min(inf, sup, precio), lim_sup=max(inf, sup, precio))
 
 
 def sumar_meses(f: date, n: int) -> date:
@@ -249,10 +258,24 @@ class ServicioPronostico:
             log.error("Tampoco se pudo cargar la copia de respaldo de %s: %s", destino, e)
             return False
 
+    def recargar(self) -> dict:
+        """Vuelve a leer el alias ya (sin esperar la revisión de cada 5 minutos) y limpia la caché de
+        pronósticos. Lo usa POST /model/reload, que llama el reentrenamiento al promover un modelo."""
+        antes = self._version
+        with self._lock:                       # espera a una revisión en segundo plano, si hay una
+            self._revisar_alias()
+            self._cache.clear()
+        return {"modelo": self.nombre_champion or INGENUO, "version": self._version, "origen": self.origen,
+                "cambio": self._version != antes}
+
     @property
     def nombre_champion(self) -> str | None:
         _, version = self._champion()
         return f"{NOMBRE_MODELO}-v{version}" if version else None
+
+    @property
+    def version(self) -> str | None:
+        return self._version if self._modelo is not None else None
 
     @property
     def origen(self) -> str | None:
@@ -298,8 +321,7 @@ class ServicioPronostico:
                                     "horizonte": list(range(1, HORIZONTE_MAX + 1))})
             salida = pd.DataFrame(modelo.predict(entrada))
         salida = salida[salida["producto_id"] == producto_id].sort_values("fecha")
-        return [Punto(fecha=pd.Timestamp(f["fecha"]).date().replace(day=1), precio=round(float(f["precio"]), 2),
-                      lim_inf=round(float(f["lim_inf"]), 2), lim_sup=round(float(f["lim_sup"]), 2))
+        return [coherente(pd.Timestamp(f["fecha"]).date().replace(day=1), f["precio"], f["lim_inf"], f["lim_sup"])
                 for _, f in salida.iterrows()]
 
     def productos(self, ids: list[str]) -> dict[str, dict]:

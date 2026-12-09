@@ -181,6 +181,9 @@ class LightGBMGlobal:
         # se cruzan: quedan los dos en el punto medio (intervalo de ancho cero, que el backtesting penaliza).
         medio = (inf + sup) / 2
         inf, sup = np.minimum(inf, medio), np.maximum(sup, medio)
+        # La mediana y los cuantiles se entrenan por separado: si el precio queda fuera del intervalo (2 de
+        # 2124 pronósticos en el backtesting), el límite se extiende hasta él.
+        inf, sup = np.minimum(inf, cambio["precio"]), np.maximum(sup, cambio["precio"])
         return salida(t.loc[hoy, "producto_id"], mes_objetivo(datos, horizonte), np.exp(nivel + cambio["precio"]),
                       np.exp(nivel + inf), np.exp(nivel + sup))
 

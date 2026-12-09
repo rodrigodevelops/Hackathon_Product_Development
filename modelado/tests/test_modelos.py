@@ -8,6 +8,7 @@ from modelado import evaluacion as E
 from modelado import features as F
 from modelado.modelos import ORDEN, crear
 from modelado.modelos.base import COLUMNAS_SALIDA
+from modelado.tests.conftest import con_librerias, requiere
 
 EVENTOS_VACIO = pd.DataFrame(columns=["id", "nombre", "tipo", "desde", "hasta"])
 pytestmark = pytest.mark.filterwarnings("ignore:The inplace keyword")   # aviso interno de Prophet
@@ -30,7 +31,7 @@ def datos():
     return dataset()
 
 
-@pytest.mark.parametrize("nombre", ORDEN)
+@pytest.mark.parametrize("nombre", con_librerias(ORDEN))
 def test_todos_los_modelos_cumplen_la_interfaz(nombre, datos):
     modelo = crear(nombre)
     E.fijar_semilla(E.SEMILLA, modelo)
@@ -50,6 +51,7 @@ def test_todos_los_modelos_cumplen_la_interfaz(nombre, datos):
 
 
 def test_sarima_busca_los_ordenes_una_sola_vez(datos, monkeypatch):
+    requiere("sarima")
     from modelado.modelos.sarima import Sarima
 
     m = Sarima()
@@ -63,6 +65,7 @@ def test_sarima_busca_los_ordenes_una_sola_vez(datos, monkeypatch):
 
 
 def test_sarima_usa_el_ingenuo_estacional_si_falla_y_lo_registra(datos, monkeypatch):
+    requiere("sarima")
     from modelado.modelos.ingenuo_estacional import IngenuoEstacional
     from modelado.modelos.sarima import Sarima
 
@@ -87,6 +90,7 @@ def test_sarima_usa_el_ingenuo_estacional_si_falla_y_lo_registra(datos, monkeypa
 
 
 def test_prophet_elige_la_escala_una_vez_entre_las_permitidas(datos):
+    requiere("prophet")
     from modelado.modelos.prophet_producto import ESCALAS, ProphetProducto
 
     m = ProphetProducto()
