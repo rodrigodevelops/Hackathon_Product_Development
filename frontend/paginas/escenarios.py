@@ -49,7 +49,7 @@ with st.container(border=True):
     ajuste, duracion = None, 2
     if escenario == PERSONALIZADO:
         ajuste = c2.slider("¿Cuánto cambian los precios?", -50, 100, 20, step=5, format="%d %%") / 100
-        duracion = c3.slider("¿Cuántos meses dura?", 1, 6, 2)
+        duracion = c3.slider("¿Cuántos meses dura?", 1, 3, 2)
 
 try:
     with st.spinner("Calculando el escenario..."):

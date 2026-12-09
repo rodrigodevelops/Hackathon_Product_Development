@@ -18,17 +18,23 @@ artefacto. Lo que conviene saber desde la API:
 
 - Pronostica **16 productos**. Arroz y frijol rojo (de los 10 activos) no los
   devuelve porque el modelo no le gana al ingenuo en ellos: la API usa el ingenuo.
-- Solo evalúa **horizontes 1 a 3**. Si se piden más meses (`?meses=6`), no
-  devuelve nada para ese producto y la API usa el ingenuo para todos los meses.
+- Solo evalúa **horizontes 1 a 3**. La API ya no acepta más (422 "horizonte
+  permitido: 1 a 3 meses"); antes, con `?meses=6`, caía al ingenuo en silencio, y así
+  le pasaba al chat y a los escenarios, que pedían 6 meses.
 - Necesita `lightgbm==4.7.0` en `api/requirements.txt` y `libgomp1` en
   `api/Dockerfile` (ya están).
-- El pronóstico parte del último mes con que se entrenó; se actualiza cuando se
-  vuelve a correr `modelado.registrar` con datos nuevos.
+- El pronóstico parte del **último mes cargado en Postgres**: la API pasa los precios
+  por `features.construir_dataset()` y llama a `pronosticar_desde(datos)` del modelo.
+  `predict()` (que parte del último mes del entrenamiento) queda para quien use el
+  modelo sin la API. Volver a correr `modelado.registrar` sigue siendo necesario para
+  reentrenar.
+- La API no toca MLflow directamente: lo hace `modelado/servicio_pronostico.py`.
 - Desde la v2 el modelo también explica: `load_model(...).unwrap_python_model()
   .explicar(producto, horizonte)` devuelve las variables (SHAP) y el error
   histórico; la API lo usa en `/explain`.
-- La imagen de la API copia `modelado/servir.py` y `modelado/modelos/`: si
-  cambian, reconstruye la API (`docker compose up -d --build api`).
+- La imagen de la API copia `modelado/servir.py`, `modelado/servicio_pronostico.py`,
+  `modelado/features.py` y `modelado/modelos/`: si cambian, reconstruye la API
+  (`docker compose up -d --build api`).
 
 ## 1. Registra el modelo en MLflow
 

@@ -27,7 +27,7 @@ from api import servicios
 from api.db import Repositorio
 from api.llm.herramientas import Herramientas, tipo_de_pronostico
 from api.llm.verificacion import cifras_en_texto, no_verificadas, numeros_en_json
-from api.modelo import Pronosticador, sumar_meses
+from api.modelo import HORIZONTE_MAX, Pronosticador, sumar_meses
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ def prompt_sistema(repo: Repositorio, hoy: date | None = None) -> str:
         periodo = (f"El último precio real publicado por el MAGA es de {_mes_largo(ultimo.strftime('%Y-%m'))} "
                    "(el MAGA publica con unos 3 meses de retraso). Hay pronóstico de "
                    f"{_mes_largo(sumar_meses(ultimo, 1).strftime('%Y-%m'))} a "
-                   f"{_mes_largo(sumar_meses(ultimo, 6).strftime('%Y-%m'))}; fuera de ese período no hay pronóstico.")
+                   f"{_mes_largo(sumar_meses(ultimo, HORIZONTE_MAX).strftime('%Y-%m'))}; fuera de ese período no hay pronóstico.")
     else:
         periodo = "Todavía no hay datos cargados."
     return f"""Eres el asistente de PrecioAlerta GT. Ayudas a comedores escolares, tiendas de barrio \

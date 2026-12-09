@@ -99,7 +99,7 @@ def test_scenario_que_baja_contra_lo_esperado_no_se_aplica(cliente):
 
 def test_scenario_sin_datos_del_evento_no_cambia(cliente):
     p = cliente.post("/scenario", json={"escenario": "covid-2020", "productos": ["papa"]}).json()["productos"][0]
-    assert p["con_datos"] is False and p["impacto"] == [0.0] * 6 and p["mes_mayor_impacto"] is None
+    assert p["con_datos"] is False and p["impacto"] == [0.0] * 3 and p["mes_mayor_impacto"] is None
 
 
 def test_scenario_personalizado_y_todos_los_productos(cliente):
@@ -161,7 +161,7 @@ def test_herramienta_recibe_porcentajes_y_explica_errores():
     assert d["pronostico_con_escenario"][0]["precio"] == 120.0
     d = json.loads(h.simular_escenario("papa", "personalizado", ajuste_porcentaje=500, desde=9))
     assert "ajuste_porcentaje debe estar entre -90 y 300 (recibí 500)" in d["error"]
-    assert "desde debe estar entre 1 y 6" in d["error"]
+    assert "desde debe estar entre 1 y 3" in d["error"]
 
 
 def test_alertas_con_umbral_en_porcentaje():

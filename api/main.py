@@ -11,22 +11,43 @@ Correr en tu máquina, desde la raíz del repositorio:
 import os
 from pathlib import Path
 
+import logging
+from contextlib import asynccontextmanager
+
 import psycopg
 import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from api import servicios
+from api.modelo import HORIZONTE_MAX
 from api.routers import datos, escenarios, ingesta, llm
 
 # En tu máquina lee el .env de la raíz del repo. Dentro de Docker no hay .env
 # (lo excluye .dockerignore) y las variables las pone docker-compose.yml.
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
+log = logging.getLogger("api")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI):
+    """Carga el modelo una sola vez al arrancar, no en la primera petición. Si MLflow no responde, el
+    servicio lo dice en el log y usa la copia de respaldo o el ingenuo; la API arranca igual."""
+    if os.getenv("MODELO_CARGAR_AL_INICIO", "1") == "1":
+        log.info("Modelo al arrancar: %s", servicios.pronosticador().cargar())
+    yield
+
+
 app = FastAPI(
     title="PrecioAlerta GT",
     description="Pronóstico de precios de alimentos básicos en Guatemala.",
-    version="0.5.0",
+    version="0.6.0",
+    lifespan=ciclo_de_vida,
 )
 app.include_router(datos.router)
 app.include_router(llm.router)
@@ -39,6 +60,25 @@ def base_no_responde(request, exc):
     """Postgres caído o lento: 503 (servicio no disponible) en vez de 500."""
     return JSONResponse({"detail": "La base de datos no responde. Intenta de nuevo en unos minutos."},
                         status_code=503)
+
+
+@app.exception_handler(servicios.HorizonteInvalido)
+def horizonte_invalido(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(RequestValidationError)
+async def validacion(request, exc: RequestValidationError):
+    """Un horizonte fuera de rango (`meses`, en la URL o en el cuerpo) da un mensaje claro; lo demás, el
+    detalle de siempre de FastAPI."""
+    if any(e.get("loc") and e["loc"][-1] == "meses" for e in exc.errors()):
+        return JSONResponse({"detail": f"horizonte permitido: 1 a {HORIZONTE_MAX} meses"}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.exception_handler(servicios.SinDatosRecientes)
+def sin_datos_recientes(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=503)
 
 
 def revisar_db() -> str:

@@ -104,8 +104,8 @@ def _parametros(escenario: str | None, ajuste: float | None, duracion: int, desd
 
 @st.cache_data(ttl=CACHE_S, show_spinner=False)
 def simular(escenario: str, ajuste: float | None = None, duracion: int = 2, desde: int = 1) -> dict:
-    """Pronóstico de todos los productos con el escenario, junto al normal (6 meses)."""
-    return _post("/scenario", {"meses": 6, **_parametros(escenario, ajuste, duracion, desde)})
+    """Pronóstico de todos los productos con el escenario, junto al normal (3 meses)."""
+    return _post("/scenario", {"meses": 3, **_parametros(escenario, ajuste, duracion, desde)})
 
 
 @st.cache_data(ttl=CACHE_S, show_spinner=False)

@@ -69,8 +69,20 @@ Hay respuestas reales de `/alerts`, `/scenario`, `/scenarios` y `/explain` en
 modelo champion).
 
 - Rutas en inglés (`/forecast/{producto}`), campos en español (`precio`, `lim_inf`).
-- Los meses van como texto `AAAA-MM`.
-- El pronóstico empieza el mes siguiente a `ultimo_dato_real`.
+- Los meses van como texto `AAAA-MM` (ISO 8601 de mes): los datos son mensuales,
+  así que no hay día. Los precios van en quetzales por la `unidad` del producto.
+- El pronóstico empieza el mes siguiente a `ultimo_dato_real` y llega hasta
+  **3 meses** (`?meses=1` a `3`; en el cuerpo, `meses`, `duracion` y `desde` de
+  1 a 3): el modelo se evaluó a 1, 2 y 3 meses.
+- Errores: producto que no existe → **404** ("Producto no disponible: ...");
+  horizonte fuera de rango → **422** con `{"detail": "horizonte permitido: 1 a 3
+  meses"}`; producto sin precios, o con el último más de 6 meses más viejo que el
+  último de la base → **503** con el motivo. Un producto de baja confianza no es
+  un error: responde normal con `confianza: "baja"`.
+- `confianza` (en `/products` y `/forecast`): `baja` si el modelo no le gana al
+  ingenuo en ese producto (se usa el ingenuo) o si no hay modelo; `normal` si no.
+  Es distinta de `contexto.confianza.nivel` de `/explain` (`alta`, `media` o
+  `baja` según el error del backtesting).
 - `modelo` dice qué generó el pronóstico: `precio_alerta-v<versión>` (el
   champion de MLflow) o `ingenuo` (el último precio, con un intervalo del 90 %
   medido con la volatilidad de los últimos 10 años).
@@ -129,9 +141,45 @@ modelo champion).
   `Authorization: Bearer <INGEST_TOKEN>` (401 si falta o no coincide). Consultar
   el avance no pide clave.
 
+### Correspondencia entre los endpoints y el modelado
+
+La API llama solo a [`modelado/servicio_pronostico.py`](../modelado/servicio_pronostico.py)
+(vía `api.modelo.Pronosticador`) y convierte su salida al contrato en
+`api/servicios.py` (capa de adaptación): no toca MLflow, los modelos ni el dataset.
+
+| Endpoint | Función del modelado | Coincide | Ajuste |
+|---|---|---|---|
+| `GET /forecast/{producto}?meses=3` | `ServicioPronostico.pronosticar(producto, historial, meses)` | Sí, con ajuste | La propuesta decía `?semanas=6`; los datos son mensuales: `?meses=` de 1 a 3 (antes aceptaba hasta 6, pero el modelo solo cubre 1 a 3 y caía al ingenuo). Se agregó `confianza` (opcional). |
+| `GET /alerts` | `servicio_pronostico.alertas(filas)` → `modelado.alertas.evaluar` (`generar_alertas()` en el backtesting) | Sí | `cambio` es fracción (0.10); `cambio_pct` del modelado es %. La API usa `cambio` y agrega `nombre`, `unidad` y `modelo`. `meses` se conserva, pero la regla mira el mes 1. |
+| `POST /scenario` | `servicio_pronostico.escenario()` → `modelado.escenarios` (`pronosticar_escenario()` en el modelado) | Sí, con ajuste | La API ya tenía `base`/`escenario` por mes; el modelado da `diferencia_q`/`diferencia_pct` de un mes. Se adapta del lado de la API (`impacto`, `cambio_maximo`). `meses` máximo 3 (antes 6). |
+| `POST /explain` | `ServicioPronostico.contexto_explicacion()` | Sí | Va en `contexto` (opcional): variables (SHAP), comparación histórica y confianza. |
+| `GET /products` | `ServicioPronostico.productos(ids)` | Sí, con ajuste | Se agregó `confianza` (opcional). Son los **10** productos activos de `ingest/productos.yml`, no 20: el modelo sirve 16 de la selección, pero solo 10 están activos en la API. |
+
+**Pendiente de acordar con la persona 3** (la API ya funciona sin decidirlo):
+
+- Los campos `confianza` de `Producto` y `Pronostico` son nuevos y opcionales: el
+  frontend actual los ignora. ¿Se muestran en la interfaz?
+- El modelo se llama `precio_alerta` con el alias `champion`, no
+  `precioalerta-pronostico@produccion`. Cambiarlo obliga a registrar de nuevo; la API
+  lo acepta con `MODELO_NOMBRE` y `MODELO_ALIAS` en `.env`.
+- Las fechas siguen como `AAAA-MM` y no `AAAA-MM-DD`: los datos son mensuales y el
+  frontend y el LLM ya usan este formato.
+
+### Pruebas de integración
+
+`api/tests/test_contrato.py`: por endpoint, respuesta exitosa, producto inexistente
+(404) y horizonte inválido (422), sin datos recientes (503), baja confianza (200) y que
+los campos de cada respuesta sean los del modelo de Pydantic. Dentro del contenedor:
+
+```bash
+docker compose exec api pip install --user pytest
+docker compose exec -e MODELO_CARGAR_AL_INICIO=0 api python -m pytest api -q -p no:cacheprovider
+```
+
 ## Contrato 3: lo que la API espera del modelo (propuesta  para entrada y salida del modelo)
 
-La API carga `models:/precio_alerta@champion` y llama a `predict()` así:
+La API carga `models:/precio_alerta@champion` **una vez al arrancar** (con
+`MODELO_NOMBRE` y `MODELO_ALIAS` se cambia) y llama a `predict()` así:
 
 | | Columnas |
 |---|---|
@@ -140,7 +188,18 @@ La API carga `models:/precio_alerta@champion` y llama a `predict()` así:
 
 - Si la salida no trae un producto (por ejemplo, porque el modelo no le gana al
   ingenuo en esa serie), la API usa el ingenuo para ese producto.
-- La API revisa cada 5 minutos si el alias `champion` cambió de versión y, si
-  cambió, carga la nueva sin reiniciar.
+- La API revisa cada 5 minutos, en segundo plano, si el alias `champion` cambió
+  de versión y, si cambió, carga la nueva sin reiniciar. Ninguna petición espera a
+  MLflow.
+- Si el modelo tiene `pronosticar_desde(datos)` (el de `modelado/servir.py` lo
+  tiene), la API le pasa los precios de Postgres armados con
+  `features.construir_dataset()`: el pronóstico parte del último mes cargado, no
+  del último con que se entrenó.
+- Copia de respaldo: cada modelo que carga de MLflow queda en el volumen
+  `modelo-respaldo`. Si MLflow no responde al arrancar, la API carga esa copia y lo
+  dice en el log (`ERROR ... COPIA DE RESPALDO`); sin copia, usa el ingenuo y el log
+  dice `NO SE CARGÓ EL MODELO`.
+- Caché: los pronósticos se guardan hasta que cambian los precios del producto o
+  la versión del modelo; `/alerts`, hasta que algún producto gana un mes de datos.
 - Pasos para conectar el modelo final (registro, entrada y salida, librerías y
   cómo probarlo): [`integracion-modelo.md`](integracion-modelo.md).

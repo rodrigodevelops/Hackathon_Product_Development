@@ -7,8 +7,8 @@ del cambio de precio en los mismos meses de los demás años, para no confundir 
 efecto del evento con la temporada.
 
 Es lo que pasaría si se repitiera lo de entonces, no una predicción de que vaya a
-pasar. El cálculo y la revisión de cada producto (dirección, señal y magnitud) viven
-en modelado/escenarios.py, compartidos con el modelado. Solo se ofrecen los eventos de
+pasar. El cálculo y la revisión de cada producto (dirección, señal y magnitud) los da
+modelado/servicio_pronostico.py (con modelado/escenarios.py). Solo se ofrecen los eventos de
 modelado.escenarios.ESCENARIOS, siempre con confianza "baja".
 """
 
@@ -19,7 +19,7 @@ from datetime import date
 from contracts.esquemas import (CostoMenu, CostoMes, Escenario, ImpactoProducto, LineaMenu,
                                 ParametrosEscenario, PuntoPronostico, ResultadoEscenario,
                                 RevisionEscenario, SolicitudEscenario, SolicitudMenu)
-from modelado import escenarios as ES
+from modelado import servicio_pronostico as SP
 
 from api import servicios
 from api.db import Evento, Repositorio
@@ -30,16 +30,20 @@ PERSONALIZADO = "personalizado"
 
 def meses_afectados(evento: Evento) -> int:
     """Meses del evento más el siguiente (los precios tardan en volver)."""
-    return ES.meses_afectados(evento.inicio, evento.fin)
+    return SP.meses_afectados(evento.inicio, evento.fin)
 
 
 def perfil_evento(historial: list[tuple[date, float]], evento: Evento) -> list[float] | None:
     """Desvío del precio frente a lo normal en cada mes afectado por el evento (ver modelado/escenarios.py)."""
-    return ES.perfil_evento(historial, evento.inicio, evento.fin)
+    return SP.perfil_evento(historial, evento.inicio, evento.fin)
 
 
 def revision(historial: list[tuple[date, float]], evento: Evento) -> RevisionEscenario:
-    r = ES.revisar(historial, evento.inicio, evento.fin, ES.ESCENARIOS[evento.id]["direccion"])
+    return _revision(SP.revision_escenario(historial, evento.id, evento.inicio, evento.fin))
+
+
+def _revision(r: dict) -> RevisionEscenario:
+    r = dict(r)
     return RevisionEscenario(mostrado=r.pop("mostrar"), **{k: v for k, v in r.items() if k != "direccion_esperada"})
 
 
@@ -64,7 +68,7 @@ def describir(repo: Repositorio, p: ParametrosEscenario) -> tuple[Escenario, Eve
                          tipo=PERSONALIZADO, meses_afectados=p.duracion,
                          descripcion=f"Ajuste fijo durante {p.duracion} "
                                      f"{'mes' if p.duracion == 1 else 'meses'}"), None
-    evento = next((e for e in repo.eventos() if e.id == p.escenario and e.id in ES.ESCENARIOS), None)
+    evento = next((e for e in repo.eventos() if e.id == p.escenario and e.id in SP.ESCENARIOS), None)
     if evento is None:
         raise servicios.NoEncontrado(f"No existe el escenario '{p.escenario}'. Consulta la lista en /scenarios")
     return Escenario(id=evento.id, nombre=evento.nombre, tipo=evento.tipo,
@@ -75,7 +79,7 @@ def describir(repo: Repositorio, p: ParametrosEscenario) -> tuple[Escenario, Eve
 def listar(repo: Repositorio) -> list[Escenario]:
     return [Escenario(id=e.id, nombre=e.nombre, tipo=e.tipo, descripcion=e.descripcion,
                       inicio=_mes(e.inicio), fin=_mes(e.fin), meses_afectados=meses_afectados(e))
-            for e in repo.eventos() if e.id in ES.ESCENARIOS]
+            for e in repo.eventos() if e.id in SP.ESCENARIOS]
 
 
 def _impacto(perfil: list[float] | None, desde: int, meses: int) -> list[float]:
@@ -97,11 +101,8 @@ def _perfil(repo: Repositorio, producto_id: str, p: ParametrosEscenario,
     """El perfil que se aplica y la revisión. Si el producto no pasa la revisión, el perfil es de ceros."""
     if evento is None:
         return [p.ajuste] * p.duracion, None
-    historial = repo.historial(producto_id)
-    perfil, rev = perfil_evento(historial, evento), revision(historial, evento)
-    if perfil is not None and not rev.mostrado:
-        perfil = [0.0] * len(perfil)
-    return perfil, rev
+    r = SP.escenario(repo.historial(producto_id), evento.id, evento.inicio, evento.fin)
+    return r["perfil"], _revision(r["revision"])
 
 
 def _impactar(repo: Repositorio, modelo: Pronosticador, producto_id: str, meses: int,
@@ -134,12 +135,18 @@ def _metodo(escenario: Escenario, desde_mes: str) -> str:
 def simular(repo: Repositorio, modelo: Pronosticador, s: SolicitudEscenario) -> ResultadoEscenario:
     escenario, evento = describir(repo, s)
     ids = s.productos or [p.id for p in repo.productos_activos()]
-    productos = [_impactar(repo, modelo, i, s.meses, s, evento) for i in dict.fromkeys(ids)]
+    productos = []
+    for i in dict.fromkeys(ids):
+        try:
+            productos.append(_impactar(repo, modelo, i, s.meses, s, evento))
+        except servicios.SinDatosRecientes:
+            if s.productos:          # se pidió ese producto: 503 con el motivo
+                raise
     desde_mes = _mes_largo(productos[0].base[s.desde - 1].mes) if productos else ""
     return ResultadoEscenario(escenario=escenario, metodo=_metodo(escenario, desde_mes),
                               productos=productos,
-                              confianza=ES.CONFIANZA if evento is not None else None,
-                              advertencia=ES.ADVERTENCIA if evento is not None else None)
+                              confianza=SP.CONFIANZA_ESCENARIO if evento is not None else None,
+                              advertencia=SP.ADVERTENCIA_ESCENARIO if evento is not None else None)
 
 
 def costo_menu(repo: Repositorio, modelo: Pronosticador, s: SolicitudMenu) -> CostoMenu:

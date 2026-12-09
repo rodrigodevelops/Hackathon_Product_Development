@@ -15,7 +15,7 @@ from contracts.esquemas import SolicitudEscenario
 
 from api import escenarios, servicios
 from api.db import Repositorio
-from api.modelo import Pronosticador
+from api.modelo import HORIZONTE_MAX, Pronosticador
 
 _OPERADORES = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
                ast.Div: operator.truediv, ast.USub: operator.neg, ast.UAdd: operator.pos}
@@ -91,12 +91,12 @@ class Herramientas:
                                {"producto": producto, "unidad": h.unidad, "precios": precios})
 
     def consultar_pronostico(self, producto: str) -> str:
-        """Pronóstico mensual completo de un producto (los 6 meses siguientes al último dato
+        """Pronóstico mensual completo de un producto (los 3 meses siguientes al último dato
         real), con su rango probable (lim_inf, lim_sup)."""
-        # Siempre los 6 meses: si el LLM pedía menos, concluía que no había más pronóstico.
+        # Siempre todo el horizonte: si el LLM pedía menos, concluía que no había más pronóstico.
         try:
-            p = servicios.pronostico(self.repo, self.modelo, producto, 6)
-        except servicios.NoEncontrado as e:
+            p = servicios.pronostico(self.repo, self.modelo, producto, HORIZONTE_MAX)
+        except (servicios.NoEncontrado, servicios.SinDatosRecientes) as e:
             return self._registrar("consultar_pronostico", {"error": str(e)})
         datos = p.model_dump(exclude={"modelo"})
         datos["tipo_de_pronostico"] = tipo_de_pronostico(p.modelo)
@@ -106,10 +106,10 @@ class Herramientas:
         """Alertas para el mes siguiente al último dato real: productos cuyo precio esperado sube al
         menos 'umbral_porcentaje' (con nivel 'alta' desde 20 %), y oportunidades de compra (bajas).
         Los productos de baja confianza nunca se alertan. umbral_porcentaje: en porcentaje, de 1 a 100
-        (10 = alza de 10 % o más). meses: de 1 a 6 (la regla mira el primer mes)."""
+        (10 = alza de 10 % o más). meses: de 1 a 3 (la regla mira el primer mes)."""
         # En porcentaje porque así habla el usuario. Antes era una fracción (0.10) y un
         # "10" se recortaba en silencio a 100 %: respondía que no había alzas.
-        errores = _fuera_de_rango(umbral_porcentaje=(umbral_porcentaje, 1, 100), meses=(meses, 1, 6))
+        errores = _fuera_de_rango(umbral_porcentaje=(umbral_porcentaje, 1, 100), meses=(meses, 1, HORIZONTE_MAX))
         if errores:
             return self._registrar("consultar_alertas", {"error": errores})
         a = servicios.alertas(self.repo, self.modelo, umbral_porcentaje / 100, int(meses))
@@ -133,13 +133,13 @@ class Herramientas:
         """Pronóstico de un producto si se repitiera un evento pasado, junto al normal.
         escenario: id de listar_escenarios, o 'personalizado'. Solo para 'personalizado':
         ajuste_porcentaje en porcentaje, de -90 a 300 (20 = 20 % más caro, -10 = 10 % más
-        barato) y duracion en meses (1 a 6). desde: mes del pronóstico en que empieza (1 a 6)."""
+        barato) y duracion en meses (1 a 3). desde: mes del pronóstico en que empieza (1 a 3)."""
         if escenario == escenarios.PERSONALIZADO and ajuste_porcentaje is None:
             return self._registrar("simular_escenario", {
                 "error": "El escenario 'personalizado' necesita ajuste_porcentaje, por ejemplo 20 "
                          "para 20 % más caro"})
         errores = _fuera_de_rango(
-            duracion=(duracion, 1, 6), desde=(desde, 1, 6),
+            duracion=(duracion, 1, HORIZONTE_MAX), desde=(desde, 1, HORIZONTE_MAX),
             **({"ajuste_porcentaje": (ajuste_porcentaje, -90, 300)} if ajuste_porcentaje is not None else {}))
         if errores:
             return self._registrar("simular_escenario", {"error": errores})
@@ -147,7 +147,7 @@ class Herramientas:
             r = escenarios.simular(self.repo, self.modelo, SolicitudEscenario(
                 escenario=escenario, productos=[producto], duracion=int(duracion), desde=int(desde),
                 ajuste=ajuste_porcentaje / 100 if ajuste_porcentaje is not None else None))
-        except servicios.NoEncontrado as e:
+        except (servicios.NoEncontrado, servicios.SinDatosRecientes) as e:
             return self._registrar("simular_escenario", {"error": str(e)})
         p = r.productos[0]
         datos = {"producto": p.producto, "unidad": p.unidad, "evento": r.escenario.nombre,

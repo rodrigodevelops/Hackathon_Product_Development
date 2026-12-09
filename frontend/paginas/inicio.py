@@ -7,7 +7,7 @@ import cliente
 from formato import (cambio_con_flecha, delta_de_precio, estilo_cambio, mes_corto, mes_largo,
                      nombre_corto, quetzales, sumar_meses)
 
-MESES = [1, 2, 3, 4, 5, 6]
+MESES = [1, 2, 3]   # el modelo pronostica hasta 3 meses
 UMBRALES = [0.05, 0.10, 0.15, 0.20, 0.30]
 
 
