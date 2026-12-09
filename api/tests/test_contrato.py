@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from api import servicios
 from api.main import app
-from api.tests.test_datos import SERIES, ConChampion, RepoFalso, info, serie
+from api.tests.test_datos import SERIES, ChampionFalso, ConChampion, RepoFalso, info, serie
 from contracts import esquemas as C
 
 HORIZONTE = "horizonte permitido: 1 a 3 meses"
@@ -168,3 +168,56 @@ def test_products_con_confianza(cliente):
 def test_otros_errores_de_validacion_conservan_el_detalle(cliente):
     r = cliente.get("/alerts", params={"umbral": 5})
     assert r.status_code == 422 and isinstance(r.json()["detail"], list)
+
+
+# --- /model y /model/reload (los llama el reentrenamiento) --------------------------------------------
+
+class Recargable(ConChampion):
+    """Un champion falso cuyo alias se puede mover, como hace el reentrenamiento en MLflow."""
+    alias = "4"
+
+    def _champion(self):
+        if self._modelo is None:
+            self._revisar_alias()
+        return self._modelo, self._version
+
+    def _revisar_alias(self):
+        self._modelo, self._version, self._origen = ChampionFalso(), Recargable.alias, "mlflow"
+        return self._modelo, self._version
+
+
+@pytest.fixture
+def recargable(monkeypatch):
+    monkeypatch.setattr(Recargable, "alias", "4")
+    monkeypatch.delenv("INGEST_TOKEN", raising=False)
+    modelo = Recargable()
+    app.dependency_overrides[servicios.repositorio] = RepoContrato
+    app.dependency_overrides[servicios.pronosticador] = lambda: modelo
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_model_dice_que_modelo_esta_cargado(recargable):
+    r = recargable.get("/model")
+    assert r.status_code == 200 and campos(C.EstadoModelo, r.json()) == []
+    assert r.json() == {"modelo": "precio_alerta-v4", "version": "4", "origen": "mlflow", "cambio": False}
+
+
+def test_reload_carga_la_version_nueva_y_vacia_la_cache_de_alertas(recargable):
+    assert recargable.get("/alerts").status_code == 200
+    assert servicios._ALERTAS, "la respuesta de /alerts queda en caché"
+    Recargable.alias = "5"                                # el reentrenamiento movió el alias
+    r = recargable.post("/model/reload")
+    assert r.status_code == 200
+    assert r.json() == {"modelo": "precio_alerta-v5", "version": "5", "origen": "mlflow", "cambio": True}
+    # La caché de /alerts se volvió a calcular con el modelo nuevo.
+    assert servicios._ALERTAS["firma"][2] == "precio_alerta-v5"
+    assert recargable.get("/forecast/frijol-negro").json()["modelo"] == "precio_alerta-v5"
+
+
+def test_reload_pide_la_clave_si_esta_configurada(recargable, monkeypatch):
+    assert recargable.get("/model").status_code == 200     # consultar no pide clave
+    monkeypatch.setenv("INGEST_TOKEN", "secreta")
+    assert recargable.post("/model/reload").status_code == 401
+    ok = recargable.post("/model/reload", headers={"Authorization": "Bearer secreta"})
+    assert ok.status_code == 200 and ok.json()["cambio"] is False

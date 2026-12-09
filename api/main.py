@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 
 from api import servicios
 from api.modelo import HORIZONTE_MAX
-from api.routers import datos, escenarios, ingesta, llm
+from api.routers import datos, escenarios, ingesta, llm, modelo
 
 # En tu máquina lee el .env de la raíz del repo. Dentro de Docker no hay .env
 # (lo excluye .dockerignore) y las variables las pone docker-compose.yml.
@@ -46,13 +46,14 @@ async def ciclo_de_vida(app: FastAPI):
 app = FastAPI(
     title="PrecioAlerta GT",
     description="Pronóstico de precios de alimentos básicos en Guatemala.",
-    version="0.6.0",
+    version="0.7.0",
     lifespan=ciclo_de_vida,
 )
 app.include_router(datos.router)
 app.include_router(llm.router)
 app.include_router(escenarios.router)
 app.include_router(ingesta.router)
+app.include_router(modelo.router)
 
 
 @app.exception_handler(psycopg.OperationalError)

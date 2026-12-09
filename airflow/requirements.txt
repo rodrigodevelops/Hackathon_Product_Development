@@ -9,3 +9,10 @@ asyncpg>=0.29
 psycopg2-binary>=2.9
 # Misma versión que el servidor de MLflow, para cuando el DAG entrene modelos.
 mlflow==3.17.2
+# Reentrenamiento (DAG reentrenar_modelo, modelado/entrenar.py): el modelo ganador (LightGBM, misma versión
+# que modelado/requirements.txt y la API), el dataset en parquet y las gráficas que se suben a MLflow.
+lightgbm==4.7.0
+pyarrow>=14
+matplotlib>=3.8
+# Para correr las pruebas del modelado dentro del contenedor (ver modelado/README.md).
+pytest>=8
